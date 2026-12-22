@@ -218,7 +218,14 @@ impl Attacks {
             return Err(InvalidArtifact);
         }
         for e in snap.effects.values() {
-            if !e.rule.as_ref().is_some_and(|k| signed.contains_key(k)) || !e.concentration {
+            // A GM can explicitly attest an otherwise unmodeled maintained
+            // effect has no contributions to this cast. Keep its owner and
+            // interruption semantics without introducing any roll grants.
+            let maintenance_only =
+                e.targets.is_empty() && e.rule.as_deref() == Some("reviewed:maintenance-only");
+            if !(maintenance_only || e.rule.as_ref().is_some_and(|k| signed.contains_key(k)))
+                || !e.concentration
+            {
                 return Ok(hold("effect coverage"));
             }
         }

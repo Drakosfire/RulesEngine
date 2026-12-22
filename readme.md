@@ -196,3 +196,12 @@ use this control if circumstances require a new ruling between rolls.
 A repeated target at zero HP holds for further life-state facts. The host
 must atomically check revision, resource and cast identity before any future
 write. A digest binds a transcript and cannot authenticate the host.
+
+For H5 the trusted host can run `attacks DIRECTORY --stdio` over private
+pipes. Send one bounded JSON request per line and read one response before
+sending the next. Destroy the worker on timeout or framing failure.
+No request or actor state persists across lines. The host selects the
+approved cantrip cohort and may explicitly classify a maintained effect
+as contributing no modifiers with `reviewed:maintenance-only` and empty
+targets. Preserve its actual identity and source for concentration loss.
+Never use that ruling as a default for unknown effects.
