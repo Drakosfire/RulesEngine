@@ -1,9 +1,19 @@
 [
-    // These pins are synthetic controls only. Never accepted by validate_artifact.
+    // Offline review pins, including synthetic controls. Never accepted by validate_artifact.
     "247053d00bafccbfdea794b4ccb3eef516b909a9beab3c142996a649866120f5", // missing grant ability
     "73d7f1f478ae2a008438316076b846415c2f68b92df31ffb8b642fb7aa80c06c", // conflicting pool
     "63be08217089136e602cb7575ed5aeae48f1deed7e8df55212e7d923e08d5b27", // unbound target ability
     "0b460fc557bdd407ced0d90f1de496c1dd7a78e913e557d4627d375c7ff26544", // counterfactual base +1
     "9cb32d3f38d7e84963aeadc8523365c73000703715753b17dbca6c8ed22c491c", // renamed action
     "b020aba46bde0a7c8026575a55ef1556689e6c66f29e4da24e580ef616c1b6e9", // no roll gate
+    "436c35cd89515ed4f198244b7964f7f2e863344c6dad18a3ca89c1fb23275055", // derived Sleep artifact
+    "355c3345d9a61b63e91be551ea615b1b9196af6a34595b796f718eec1fb741fa", // derived Sleep conflict
+    "9139c1bba433ea4d5a21f06225fd4065a253588f704e29d3292ce2db937db5c4", // derived Sleep cycle
+    "dc7e30e252736c3ed27c97aec62404b97a4f81451ef437118d1b2c644e0f9bfc", // derived Sleep formula
+    "3a48d7233a33089530aa10dd64f1d855a543757b5d88baa1a94e3fc07a6d1f4d", // derived Sleep missing
+    "a9591a376b505c8baf6092f084f60801b8878d58878fe4a2efdd979eac74a7a9", // derived Sleep redirect
+    "0701b417f2ed998eacc586cf1acd3b524c3dd32353ed96f7e3f2ca87cae8ea31", // derived Sleep renamed
+    "f9b404c9df8f37ba193b37cd6042dd131cc3dbc2b31b605cb9859e8760bcb1ac", // derived Sleep terms
+    "0872617cbacc7250c5210ee9ed5fa0ef3a80b45cba4c6e2b3df09a4bd0181afb", // derived Sleep tier
+    "fb905ede97e45bb9eb90e54a4497f8bb2989e25878bda4e3946373a892f6deb1", // derived Sleep unbound
 ]
