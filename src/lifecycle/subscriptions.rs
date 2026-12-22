@@ -78,6 +78,7 @@ struct Reply {
 pub struct Request {
     tick: u64,
     effects: Vec<Encounter>,
+    #[serde(default)]
     terminal: Map<String, Terminal>,
     answers: Vec<Reply>,
     ledger: Set<String>,
@@ -274,8 +275,14 @@ impl Subscription {
     ) -> Result<Value> {
         let mut ledger = req.ledger.clone();
         let result = policy.resolve(damage, cast, states, &mut ledger)?;
-        let mut proposal =
-            self.dispatch(policy, effects, req, &result.save.cast, &result.targets)?;
+        let mut proposal = self.dispatch(
+            policy,
+            effects,
+            req,
+            &result.save.cast,
+            &result.targets,
+            None,
+        )?;
         proposal["allocation"] = json!(result);
         Ok(proposal)
     }
@@ -288,7 +295,7 @@ impl Subscription {
     ) -> Result<Value> {
         let hit = policy.allocate(f.state, &f.kind, f.incoming)?;
         let hits = Map::from([(hit.actor().to_owned(), hit)]);
-        let mut proposal = self.dispatch(policy, effects, req, &f.source, &hits)?;
+        let mut proposal = self.dispatch(policy, effects, req, &f.source, &hits, None)?;
         proposal["allocation"] = json!({"targets":hits});
         Ok(proposal)
     }
@@ -299,6 +306,7 @@ impl Subscription {
         req: Request,
         source: &str,
         hits: &Map<String, Allocation>,
+        maximum_death: Option<&str>,
     ) -> Result<Value> {
         if policy.digest != self.rules.allocation || policy.ruleset != self.ruleset {
             return Err(WrongRuleset);
@@ -376,6 +384,14 @@ impl Subscription {
             .to_string()
             .as_bytes(),
         );
+        let context = match maximum_death {
+            None => context,
+            Some(actor) => hex_sha256(
+                json!([context, "maximum_zero", actor])
+                    .to_string()
+                    .as_bytes(),
+            ),
+        };
         let mut pending = Pending {
             context,
             replies: Map::new(),
@@ -397,7 +413,13 @@ impl Subscription {
         }
         let mut frames = Map::new();
         for (cast, mut effect) in active {
-            if let Some(hit) = hits.get(&effect.owner) {
+            if maximum_death == Some(effect.owner.as_str()) {
+                if !self.rules.interrupts.contains("dies") {
+                    return Err(InvalidArtifact);
+                }
+                effect.status = json!({"concentration":"ended_by_death"});
+                effect.end()?;
+            } else if let Some(hit) = hits.get(&effect.owner) {
                 let terminal = req.terminal.get(&effect.owner).copied();
                 self.rules
                     .holder(&cast, &mut effect, hit, terminal, &mut pending)?;
@@ -428,6 +450,8 @@ impl Subscription {
         )
     }
 }
+
+pub mod life;
 
 #[cfg(test)]
 mod tests {

@@ -68,16 +68,16 @@ enum Change {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct State {
-    target: String,
-    hp: u32,
-    maximum: u32,
-    temporary: u32,
+    pub(crate) target: String,
+    pub(crate) hp: u32,
+    pub(crate) maximum: u32,
+    pub(crate) temporary: u32,
     defenses: Vec<Defense>,
     adjustments: Vec<Change>,
 }
 #[derive(Serialize)]
 pub struct Allocation {
-    before: State,
+    pub(crate) before: State,
     damage_type: String,
     incoming: u64,
     adjusted: Option<u64>,
@@ -87,11 +87,11 @@ pub struct Allocation {
     pub(crate) taken: u64,
     absorbed: u64,
     lost: u64,
-    temporary: u64,
+    pub(crate) temporary: u64,
     pub(crate) hp: u64,
-    excess: u64,
-    dropped: bool,
-    already_zero_hit: bool,
+    pub(crate) excess: u64,
+    pub(crate) dropped: bool,
+    pub(crate) already_zero_hit: bool,
     pub(crate) holds: Holds,
 }
 #[derive(Serialize)]
