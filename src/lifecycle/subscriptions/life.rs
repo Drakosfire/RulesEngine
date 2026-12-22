@@ -1,4 +1,5 @@
 //! Independent actor state. The zero-HP grant must outlive the spell it ends.
+pub mod applicability;
 use super::*;
 mod timeline;
 pub use timeline::History;

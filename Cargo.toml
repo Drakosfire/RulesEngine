@@ -39,3 +39,8 @@ required-features = ["controls"]
 name = "life-replay"
 path = "src/bin/life_replay.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "applicability"
+path = "src/bin/applicability.rs"
+required-features = ["controls"]
