@@ -49,3 +49,8 @@ required-features = ["controls"]
 name = "interactions"
 path = "src/bin/interactions.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "multitarget"
+path = "src/bin/multitarget.rs"
+required-features = ["controls"]

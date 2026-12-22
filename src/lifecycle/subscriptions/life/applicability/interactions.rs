@@ -1,7 +1,8 @@
 //! One recipient per offline occurrence. Suppression never deletes a cast.
+pub mod multitarget;
 use super::*;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Contribution {
     source: String,
     kind: String,
@@ -10,7 +11,7 @@ struct Contribution {
     op: String,
     value: i32,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Composition {
     selectors: String,
     ability: String,
