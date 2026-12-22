@@ -281,3 +281,6 @@ mod tests {
 
 #[cfg(feature = "controls")]
 pub mod lifecycle;
+
+#[cfg(feature = "controls")]
+pub mod damage;
