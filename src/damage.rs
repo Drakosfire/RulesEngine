@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 #[serde(tag = "basis", rename_all = "snake_case")]
-enum Growth {
+pub(crate) enum Growth {
     Slot { base: u32, increment: u32 },
     Character { tiers: Vec<(u32, u32)> },
 }
@@ -87,9 +87,14 @@ pub struct Proposal {
 }
 impl Step {
     fn dice(&self, level: &Level) -> Result<u32, EvaluationError> {
-        match (&self.growth, level) {
+        self.growth.quantity(self.base, level)
+    }
+}
+impl Growth {
+    pub(crate) fn quantity(&self, initial: u32, level: &Level) -> Result<u32, EvaluationError> {
+        match (self, level) {
             (Growth::Slot { base, increment }, Level::Slot(n)) if n >= base && *n <= 9 => {
-                Ok(self.base + (n - base) * increment)
+                Ok(initial + (n - base) * increment)
             }
             (Growth::Character { tiers }, Level::Character(n)) if (1..=20).contains(n) => tiers
                 .iter()

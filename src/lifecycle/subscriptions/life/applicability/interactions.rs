@@ -1,4 +1,5 @@
 //! One recipient per offline occurrence. Suppression never deletes a cast.
+pub mod attacks;
 pub mod multitarget;
 use super::*;
 
@@ -239,6 +240,9 @@ impl Composition {
                 return Err(InvalidRequest);
             }
             total += i64::from(n * sides.signum());
+        }
+        if stage == "attack" {
+            plan["face"] = json!(face);
         }
         plan["total"] = json!(total);
         plan["success"] = json!(total >= i64::from(dc));

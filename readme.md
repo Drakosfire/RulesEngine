@@ -179,3 +179,20 @@ If a proposal weakens determinism, replay, or authority boundaries, it does not 
 
 TBD
 
+
+### H4 attack control
+
+Build with `cargo build --release --locked --features controls --bin attacks`.
+Run `attacks DIRECTORY TRIAL.json` with the private output of RulesIngestion
+#128. Review from the attack pin through the shared Session, Growth and
+Composition operations into Life, then the updated private roster. The control
+is isolated from default builds. Each request binds the entire input and
+prior replies. Only a completed proposal can be considered for application.
+
+A trusted adapter owns the reviewed grant, actor facts, legal slot inventory,
+creature scope, eligibility, situational flags, attack order and occurrence
+ledger. The eligible map supplies fixed circumstances per recipient. Do not
+use this control if circumstances require a new ruling between rolls.
+A repeated target at zero HP holds for further life-state facts. The host
+must atomically check revision, resource and cast identity before any future
+write. A digest binds a transcript and cannot authenticate the host.

@@ -20,13 +20,13 @@ fn hold(reason: &str) -> Value {
     json!({"status":"hold","reason":reason})
 }
 
-struct Session {
-    context: String,
-    answers: std::vec::IntoIter<Value>,
-    pending: Option<Value>,
+pub(crate) struct Session {
+    pub(crate) context: String,
+    pub(crate) answers: std::vec::IntoIter<Value>,
+    pub(crate) pending: Option<Value>,
 }
 impl Session {
-    fn ask(&mut self, question: Value) -> Result<Option<Value>, EvaluationError> {
+    pub(crate) fn ask(&mut self, question: Value) -> Result<Option<Value>, EvaluationError> {
         let id = digest(&json!([self.context, question]));
         let Some(answer) = self.answers.next() else {
             self.pending = Some(json!({"status":"ask","request":id,"decision":question}));
@@ -38,7 +38,11 @@ impl Session {
         self.context = digest(&json!([id, answer["value"]]));
         Ok(Some(answer["value"].clone()))
     }
-    fn choice(&mut self, kind: &str, options: &[Value]) -> Result<Option<Value>, EvaluationError> {
+    pub(crate) fn choice(
+        &mut self,
+        kind: &str,
+        options: &[Value],
+    ) -> Result<Option<Value>, EvaluationError> {
         if let [only] = options {
             return Ok(Some(only.clone()));
         }
@@ -50,7 +54,7 @@ impl Session {
         }
         Ok(Some(value))
     }
-    fn pending(&mut self) -> Result<Value, EvaluationError> {
+    pub(crate) fn pending(&mut self) -> Result<Value, EvaluationError> {
         self.pending.take().ok_or(InvalidRequest)
     }
 }
