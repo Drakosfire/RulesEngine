@@ -278,3 +278,6 @@ mod tests {
         assert_eq!(evaluate(&program, &input), Err(WrongRuleset));
     }
 }
+
+#[cfg(feature = "controls")]
+pub mod lifecycle;

@@ -10,3 +10,12 @@ sha2 = "0.10"
 
 [features]
 controls = []
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]
+
+[[bin]]
+name = "effect-replay"
+path = "src/bin/effect_replay.rs"
+required-features = ["controls"]
