@@ -44,3 +44,8 @@ required-features = ["controls"]
 name = "applicability"
 path = "src/bin/applicability.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "interactions"
+path = "src/bin/interactions.rs"
+required-features = ["controls"]

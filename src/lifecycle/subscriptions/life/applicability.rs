@@ -1,5 +1,6 @@
 //! Offline applicability on a trusted, separately pinned actor projection.
 //! One interpreter for entry, ongoing grant and interruption predicates.
+pub mod interactions;
 use super::*;
 use crate::operations::apply;
 
