@@ -1,0 +1,35 @@
+# H4 · action construction (offline controls)
+
+Run action-factory with the compiled factory, admitted lifecycle program
+and event path. See RulesIngestion scripts/action_factory_replay.py.
+The two pinned catalogs separate the reviewed controls and the synthetic
+identity transfer. Never serve this binary.
+
+## Trust and review map
+
+1. The host attests the source digest, actor, edition, occurrence, current
+   revision and grant facts. A supplied digest detects drift only. It
+   cannot authorize the source. No label matching or spell dispatch.
+2. player_options evaluates the admitted grant routes once, then tests
+   each qualified option with the competing counter disabled. This
+   adapter is bounded to the existing level-one, two-payment profile.
+   The monster adapter requires an explicit usage, save DC and reviewed
+   tier access. Monster caster level alone cannot set character scaling.
+3. Session replays ordered {request,value} replies against immutable
+   context. A single grant or payment needs no question. Unknown stock
+   requests only missing capacities. Unsupported sources hold. Declining
+   replacement cancels without proposing a spend.
+4. The host identifies all affected members in an area. Single and
+   choose-eligible actions enforce different cardinality. Omit geometry.
+   The damage pool uses the same growth function as resolution. Feed
+   resolve_batch to the matching simultaneous policy with unchanged
+   target IDs, cast, actor, DC, qualified Combat facts and prior ledger.
+5. resolve_entry carries an initial encounter for lifecycle replay.
+   This path accepts adjudicated totals and uses automatic trait exceptions.
+   Entry indices order the prior isolated replay. They are not Combat
+   clock writes. No unrelated existing conditions or concurrent histories
+   are imported into this new encounter. A replacement is intent only.
+
+Only ask is a new user decision. Hold, cancelled and control_only are
+non-executable. The host must recheck all version pins and balances
+before any future atomic spend. This contract cannot mutate the World.

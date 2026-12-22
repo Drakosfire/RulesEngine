@@ -284,3 +284,6 @@ pub mod lifecycle;
 
 #[cfg(feature = "controls")]
 pub mod damage;
+
+#[cfg(feature = "controls")]
+pub mod action_factory;

@@ -208,3 +208,15 @@ mod tests {
     }
 }
 pub mod allocation;
+
+/// The factory has already admitted the complete enclosing catalog.
+pub(crate) fn pool(
+    step: &serde_json::Value,
+    level: &serde_json::Value,
+) -> Result<(u32, u32), EvaluationError> {
+    let rule: Step = serde_json::from_value(step.clone()).map_err(|_| InvalidArtifact)?;
+    Ok((
+        rule.dice(&serde_json::from_value(level.clone()).map_err(|_| InvalidRequest)?)?,
+        rule.sides,
+    ))
+}

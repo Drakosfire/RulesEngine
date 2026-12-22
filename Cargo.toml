@@ -54,3 +54,8 @@ required-features = ["controls"]
 name = "multitarget"
 path = "src/bin/multitarget.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "action-factory"
+path = "src/bin/action_factory.rs"
+required-features = ["controls"]
