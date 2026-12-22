@@ -29,3 +29,8 @@ required-features = ["controls"]
 name = "allocation-replay"
 path = "src/bin/allocation_replay.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "concentration-replay"
+path = "src/bin/concentration_replay.rs"
+required-features = ["controls"]

@@ -86,7 +86,7 @@ pub fn admit(raw: &str) -> Result<Program> {
 
 /// Input orders legal, prequalified occurrences. The caller owns geometry,
 /// actual time, action eligibility and results of rolls.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Encounter {
     ruleset: String,
@@ -185,6 +185,11 @@ impl Frame {
         if !self.maintained || event.tick <= self.tick {
             return Err(InvalidRequest);
         }
+        self.apply_event(p, owner, event)
+    }
+
+    // The grouped allocation boundary validates the tick once for all recipients.
+    fn apply_event(&self, p: &Policy, owner: &str, event: &Event) -> Result<(Self, Vec<Value>)> {
         let mut after = self.clone();
         after.tick = event.tick;
         let mut trace = Vec::new();
@@ -309,6 +314,16 @@ impl Frame {
 /// Replay returns proposed snapshots, with ownership keyed by cast and target.
 /// No partial history is returned on an invalid event.
 pub fn replay(program: &Program, input: &Encounter) -> Result<Value> {
+    let (frame, initial, trace) = reconstruct(program, input)?;
+    let p = &program.policy;
+    Ok(
+        json!({"artifact":program.digest,"cast":input.cast,"owner":input.owner,"initial":initial,"trace":trace,"proposal":frame,"sources":p.proof}),
+    )
+}
+
+pub mod subscriptions;
+
+fn reconstruct(program: &Program, input: &Encounter) -> Result<(Frame, Vec<Value>, Vec<Value>)> {
     if input.ruleset != program.ruleset {
         return Err(WrongRuleset);
     }
@@ -347,9 +362,7 @@ pub fn replay(program: &Program, input: &Encounter) -> Result<Value> {
         trace.push(json!({"event":event,"proof":proof,"proposal":next}));
         frame = next;
     }
-    Ok(
-        json!({"artifact":program.digest,"cast":input.cast,"owner":input.owner,"initial":initial,"trace":trace,"proposal":frame,"sources":p.proof}),
-    )
+    Ok((frame, initial, trace))
 }
 
 #[cfg(test)]
