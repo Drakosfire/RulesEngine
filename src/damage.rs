@@ -1,0 +1,196 @@
+//! Offline resolution of an already-qualified simultaneous damage event.
+use super::{parsed_and_verified, EvaluationError, InvalidArtifact, InvalidRequest, WrongRuleset};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+#[serde(tag = "basis", rename_all = "snake_case")]
+enum Growth {
+    Slot { base: u32, increment: u32 },
+    Character { tiers: Vec<(u32, u32)> },
+}
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Success {
+    None,
+    Floor { divisor: u32 },
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    One,
+    Simultaneous,
+}
+#[derive(Deserialize)]
+struct Step {
+    ability: String,
+    damage_type: String,
+    base: u32,
+    sides: u32,
+    growth: Growth,
+    scope: Scope,
+    success: Success,
+}
+pub struct Program {
+    action: String,
+    ruleset: String,
+    digest: String,
+    step: Step,
+}
+
+pub fn admit(text: &str) -> Result<Program, EvaluationError> {
+    let rule = parsed_and_verified(text, &include!("damage.in"))?;
+    let body = &rule.body;
+    let step = &body["decision"]["routes"][0]["steps"][0];
+    if step["op"] != "save_damage" {
+        return Err(InvalidArtifact);
+    }
+    Ok(Program {
+        action: body["rule_id"].as_str().ok_or(InvalidArtifact)?.into(),
+        ruleset: body["ruleset_id"].as_str().ok_or(InvalidArtifact)?.into(),
+        digest: rule.artifact_digest,
+        step: serde_json::from_value(step.clone()).map_err(|_| InvalidArtifact)?,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Slot(u32),
+    Character(u32),
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Save {
+    target: String,
+    success: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cast {
+    id: String,
+    action: String,
+    ruleset: String,
+    level: Level,
+    targets: Vec<String>,
+    saves: Vec<Save>,
+    faces: Vec<u32>,
+}
+#[derive(Serialize)]
+pub struct Proposal {
+    cast: String,
+    artifact: String,
+    ability: String,
+    damage_type: String,
+    total: u32,
+    amounts: BTreeMap<String, u32>,
+}
+impl Step {
+    fn dice(&self, level: &Level) -> Result<u32, EvaluationError> {
+        match (&self.growth, level) {
+            (Growth::Slot { base, increment }, Level::Slot(n)) if n >= base && *n <= 9 => {
+                Ok(self.base + (n - base) * increment)
+            }
+            (Growth::Character { tiers }, Level::Character(n)) if (1..=20).contains(n) => tiers
+                .iter()
+                .rev()
+                .find(|(min, _)| min <= n)
+                .map(|(_, dice)| *dice)
+                .ok_or(InvalidRequest),
+            _ => Err(InvalidRequest),
+        }
+    }
+}
+fn valid(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256 && id.trim() == id
+}
+
+impl Program {
+    /// Caller persists the returned proposal and candidate ledger together.
+    pub fn resolve(
+        &self,
+        cast: Cast,
+        ledger: &mut BTreeSet<String>,
+    ) -> Result<Proposal, EvaluationError> {
+        let step = &self.step;
+        if cast.ruleset != self.ruleset {
+            return Err(WrongRuleset);
+        }
+        if !valid(&cast.id)
+            || ledger.contains(&cast.id)
+            || cast.action != self.action
+            || cast.targets.is_empty()
+            || cast.saves.len() != cast.targets.len()
+            || (matches!(step.scope, Scope::One) && cast.targets.len() != 1)
+            || cast.faces.len() != step.dice(&cast.level)? as usize
+            || cast.faces.iter().any(|v| *v == 0 || *v > step.sides)
+        {
+            return Err(InvalidRequest);
+        }
+        let mut pending: BTreeSet<_> = cast.targets.iter().collect();
+        if pending.len() != cast.targets.len() {
+            return Err(InvalidRequest);
+        }
+        let total = cast.faces.iter().sum::<u32>();
+        let mut amounts = BTreeMap::new();
+        for outcome in cast.saves {
+            if !valid(&outcome.target) || !pending.remove(&outcome.target) {
+                return Err(InvalidRequest);
+            }
+            let amount = if outcome.success {
+                match step.success {
+                    Success::None => 0,
+                    Success::Floor { divisor } => total / divisor,
+                }
+            } else {
+                total
+            };
+            amounts.insert(outcome.target, amount);
+        }
+        ledger.insert(cast.id.clone());
+        Ok(Proposal {
+            cast: cast.id,
+            artifact: self.digest.clone(),
+            ability: step.ability.clone(),
+            damage_type: step.damage_type.clone(),
+            total,
+            amounts,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn failed_save_batch_is_atomic_and_retry_is_refused() {
+        let program = Program {
+            action: "a".into(),
+            ruleset: "r".into(),
+            digest: "d".into(),
+            step: Step {
+                ability: "x".into(),
+                damage_type: "y".into(),
+                base: 2,
+                sides: 12,
+                growth: Growth::Slot {
+                    base: 1,
+                    increment: 1,
+                },
+                scope: Scope::Simultaneous,
+                success: Success::Floor { divisor: 2 },
+            },
+        };
+        let mut ledger = BTreeSet::new();
+        let request = |second: &str| {
+            serde_json::from_value(json!({"action":"a","ruleset":"r","id":"c","level":{"slot":1},"faces":[6,7],"targets":["t","u"],"saves":[{"target":"u","success":true},{"target":second,"success":false}]})).unwrap()
+        };
+        assert!(program.resolve(request("u"), &mut ledger).is_err());
+        assert!(ledger.is_empty());
+        let result = program.resolve(request("t"), &mut ledger).unwrap();
+        assert_eq!((result.amounts["t"], result.amounts["u"]), (13, 6));
+        assert!(program.resolve(request("t"), &mut ledger).is_err());
+        assert_eq!(ledger.len(), 1);
+    }
+}

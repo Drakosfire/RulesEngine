@@ -19,3 +19,8 @@ features = ["derive"]
 name = "effect-replay"
 path = "src/bin/effect_replay.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "damage-replay"
+path = "src/bin/damage_replay.rs"
+required-features = ["controls"]
