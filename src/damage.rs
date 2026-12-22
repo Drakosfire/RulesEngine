@@ -78,7 +78,7 @@ pub struct Cast {
 }
 #[derive(Serialize)]
 pub struct Proposal {
-    cast: String,
+    pub(crate) cast: String,
     artifact: String,
     ability: String,
     damage_type: String,

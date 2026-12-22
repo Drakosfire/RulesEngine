@@ -24,8 +24,8 @@ struct Operations {
 }
 pub struct Policy {
     ops: Operations,
-    digest: String,
-    ruleset: String,
+    pub(crate) digest: String,
+    pub(crate) ruleset: String,
 }
 pub fn admit(raw: &str) -> Result<Policy> {
     let checked = parsed_and_verified(raw, &include!("allocation.in"))?;
@@ -83,22 +83,22 @@ pub struct Allocation {
     adjusted: Option<u64>,
     after_resistance: Option<u64>,
     matched: BTreeSet<String>,
-    reason: &'static str,
-    taken: u64,
+    pub(crate) reason: &'static str,
+    pub(crate) taken: u64,
     absorbed: u64,
     lost: u64,
     temporary: u64,
-    hp: u64,
+    pub(crate) hp: u64,
     excess: u64,
     dropped: bool,
     already_zero_hit: bool,
-    holds: Holds,
+    pub(crate) holds: Holds,
 }
 #[derive(Serialize)]
 pub struct Resolution {
     policy: String,
-    save: Proposal,
-    targets: BTreeMap<String, Allocation>,
+    pub(crate) save: Proposal,
+    pub(crate) targets: BTreeMap<String, Allocation>,
 }
 impl Policy {
     /// Single typed amount. The fixture adapter also exercises this boundary.
@@ -248,6 +248,12 @@ impl Policy {
             save,
             targets,
         })
+    }
+}
+
+impl Allocation {
+    pub(crate) fn actor(&self) -> &str {
+        &self.before.target
     }
 }
 
