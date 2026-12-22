@@ -34,7 +34,7 @@ struct Step {
 pub struct Program {
     action: String,
     ruleset: String,
-    digest: String,
+    pub(crate) digest: String,
     step: Step,
 }
 
@@ -53,26 +53,26 @@ pub fn admit(text: &str) -> Result<Program, EvaluationError> {
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Slot(u32),
     Character(u32),
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Save {
     target: String,
     success: bool,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cast {
     id: String,
     action: String,
     ruleset: String,
     level: Level,
-    targets: Vec<String>,
+    pub(crate) targets: Vec<String>,
     saves: Vec<Save>,
     faces: Vec<u32>,
 }
@@ -105,7 +105,20 @@ fn valid(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && id.trim() == id
 }
 
+impl Cast {
+    pub(crate) fn prevented(&self, id: &str, p: &Program) -> bool {
+        matches!(p.step.success, Success::None)
+            && self
+                .saves
+                .iter()
+                .any(|save| save.target == id && save.success)
+    }
+}
 impl Program {
+    pub(crate) fn kind(&self) -> &str {
+        &self.step.damage_type
+    }
+
     /// Caller persists the returned proposal and candidate ledger together.
     pub fn resolve(
         &self,
