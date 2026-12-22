@@ -59,3 +59,8 @@ required-features = ["controls"]
 name = "action-factory"
 path = "src/bin/action_factory.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "attacks"
+path = "src/bin/attacks.rs"
+required-features = ["controls"]
