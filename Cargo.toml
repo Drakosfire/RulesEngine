@@ -34,3 +34,8 @@ required-features = ["controls"]
 name = "concentration-replay"
 path = "src/bin/concentration_replay.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "life-replay"
+path = "src/bin/life_replay.rs"
+required-features = ["controls"]
