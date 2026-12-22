@@ -24,3 +24,8 @@ required-features = ["controls"]
 name = "damage-replay"
 path = "src/bin/damage_replay.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "allocation-replay"
+path = "src/bin/allocation_replay.rs"
+required-features = ["controls"]
