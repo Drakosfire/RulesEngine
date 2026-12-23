@@ -299,6 +299,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "s".into(),
             step: Step {
+                selection: None,
                 consequences: vec![],
                 direct: None,
                 ability: "dex".into(),

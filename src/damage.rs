@@ -24,7 +24,39 @@ enum Scope {
     Simultaneous,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Selection {
+    base_slot: u32,
+    base_secondary_count: u32,
+    extra_secondary_per_slot: u32,
+    first_range_feet: u32,
+    secondary_from_first_feet: u32,
+    target_kinds: Vec<String>,
+    first_visible_required: bool,
+    unique_targets: bool,
+}
+impl Selection {
+    pub(crate) fn limit(&self, level: &Level) -> Result<u32, EvaluationError> {
+        let Level::Slot(slot) = level else {
+            return Err(InvalidRequest);
+        };
+        if self.first_range_feet == 0
+            || self.secondary_from_first_feet == 0
+            || !self.unique_targets
+            || !self.target_kinds.iter().any(|k| k == "creature")
+        {
+            return Err(InvalidArtifact);
+        }
+        slot.checked_sub(self.base_slot)
+            .and_then(|n| n.checked_mul(self.extra_secondary_per_slot))
+            .and_then(|n| n.checked_add(self.base_secondary_count))
+            .and_then(|n| n.checked_add(1))
+            .ok_or(InvalidRequest)
+    }
+}
+#[derive(Deserialize)]
 struct Step {
+    selection: Option<Selection>,
     #[serde(default)]
     consequences: Vec<consequences::Rule>,
     direct: Option<Direct>,
@@ -145,6 +177,11 @@ impl Program {
         ledger: &mut BTreeSet<String>,
     ) -> Result<Proposal, EvaluationError> {
         let step = &self.step;
+        if let Some(rule) = &step.selection {
+            if cast.targets.len() > rule.limit(&cast.level)? as usize {
+                return Err(InvalidRequest);
+            }
+        }
         if cast.ruleset != self.ruleset {
             return Err(WrongRuleset);
         }
@@ -204,6 +241,7 @@ mod tests {
             step: Step {
                 consequences: vec![],
                 direct: None,
+                selection: None,
                 ability: "x".into(),
                 damage_type: "y".into(),
                 base: 2,
@@ -276,10 +314,24 @@ fn contribution(
 }
 
 impl Program {
+    pub(crate) fn selected(&self) -> bool {
+        self.step.selection.is_some()
+    }
     pub(crate) fn initial_bonus(
         &self,
         observed: Option<&Observation>,
+        first: bool,
     ) -> Result<i32, EvaluationError> {
+        if first
+            && self
+                .step
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.first_visible_required)
+            && !observed.is_some_and(|o| o.visible)
+        {
+            return Err(InvalidRequest);
+        }
         contribution(self.step.direct.as_ref(), observed)
     }
 }
