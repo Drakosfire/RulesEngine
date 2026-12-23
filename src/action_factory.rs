@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "1f89d205572a635d469a159a5efdb1d21dfe6526dabfffa94c37b90fa3301736",
+                "962ad99260f1a8aed5c3f9dee9460ba654414ab78f7bca99617e8e9b8e6073b5",
             ],
         )
         .map(Self)
@@ -459,7 +459,7 @@ impl SaveFactory {
         if step["op"] == "restore_hp" {
             return quote(step, input);
         }
-        if step["op"] != "save_damage" {
+        if step["op"] != "save_damage" && step["op"] != "save_condition" {
             return Err(InvalidRequest);
         }
         save_quote(step, input)
@@ -473,6 +473,7 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     quote(spec, input)
 }
 
+mod condition;
 mod restoration;
 
 fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
@@ -515,6 +516,9 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     };
     if spec["op"] == "restore_hp" {
         return restoration::resolve(spec, input, level, payment);
+    }
+    if spec["op"] == "save_condition" {
+        return condition::quote_condition(spec, level, payment);
     }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
