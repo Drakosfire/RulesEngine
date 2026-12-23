@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
-#[serde(tag = "basis", rename_all = "snake_case")]
+#[serde(tag = "basis", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Growth {
+    Fixed { base: u32 },
     Slot { base: u32, increment: u32 },
     Character { tiers: Vec<(u32, u32)> },
 }
@@ -101,6 +102,11 @@ impl Step {
 impl Growth {
     pub(crate) fn quantity(&self, initial: u32, level: &Level) -> Result<u32, EvaluationError> {
         match (self, level) {
+            (Growth::Fixed { base }, Level::Slot(n))
+                if *base > 0 && n >= base && *n <= 9 && initial > 0 =>
+            {
+                Ok(initial)
+            }
             (Growth::Slot { base, increment }, Level::Slot(n)) if n >= base && *n <= 9 => {
                 Ok(initial + (n - base) * increment)
             }
