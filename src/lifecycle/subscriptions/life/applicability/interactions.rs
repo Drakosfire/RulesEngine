@@ -1,5 +1,6 @@
 //! One recipient per offline occurrence. Suppression never deletes a cast.
 pub mod attacks;
+mod delayed;
 pub mod multitarget;
 use super::*;
 

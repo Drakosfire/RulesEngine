@@ -667,6 +667,25 @@ impl Compiled {
         }
         let mut result = json!({"event":outcome,"ended":ended,"selection":chosen,"report":report});
         if outcome["settled"] == true {
+            if let Some(term) = spell.delayed() {
+                let basis = decode(&cast["level"])?;
+                let id = cast["id"].as_str().ok_or(InvalidRequest)?;
+                let mut due = Vec::new();
+                for save in &saves {
+                    if save["success"] == false {
+                        due.push(delayed::arm(
+                            term,
+                            &basis,
+                            delayed::Trigger::FailedSave,
+                            id,
+                            &input.caster,
+                            save["target"].as_str().ok_or(InvalidRequest)?,
+                            &cast["action"],
+                        )?);
+                    }
+                }
+                result["delayed"] = json!(due);
+            }
             if let Some(term) = spell.failed_roll() {
                 if saves.len() != 1 || !attacks::valid_roll(term, false) {
                     return Err(InvalidArtifact);

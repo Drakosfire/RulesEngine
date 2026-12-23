@@ -374,6 +374,7 @@ mod tests {
             digest: "s".into(),
             step: Step {
                 on_failure: None,
+                delayed: None,
                 pools: None,
                 mixed: None,
                 selection: None,
