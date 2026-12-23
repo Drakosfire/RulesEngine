@@ -92,7 +92,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .ok()
                     } else {
                         if v["snapshot"]["review"].get("condition_sources").is_some() {
-                            factory.as_ref()?.apply_attack_conditions(&mut v).ok()?;
+                            factory
+                                .as_ref()?
+                                .apply_attack_conditions(&mut v, |program| {
+                                    attacks.condition_by_digest(program)
+                                })
+                                .ok()?;
                         }
                         attacks.evaluate(&life, &sub, &policy, v).ok()
                     }
