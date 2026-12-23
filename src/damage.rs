@@ -55,7 +55,14 @@ impl Selection {
     }
 }
 #[derive(Deserialize)]
+struct Mixed {
+    types: [String; 2],
+    fraction: String,
+    allocation: String,
+}
+#[derive(Deserialize)]
 struct Step {
+    mixed: Option<Mixed>,
     selection: Option<Selection>,
     on_death: Option<consequences::DeathMarker>,
     #[serde(default)]
@@ -126,6 +133,8 @@ pub struct Proposal {
     damage_type: String,
     total: u32,
     amounts: BTreeMap<String, u32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    components: BTreeMap<String, BTreeMap<String, u32>>,
 }
 impl Step {
     fn dice(&self, level: &Level) -> Result<u32, EvaluationError> {
@@ -167,8 +176,11 @@ impl Cast {
     }
 }
 impl Program {
-    pub(crate) fn kind(&self) -> &str {
-        &self.step.damage_type
+    pub(crate) fn kinds(&self) -> &[String] {
+        match &self.step.mixed {
+            Some(m) => &m.types,
+            None => std::slice::from_ref(&self.step.damage_type),
+        }
     }
 
     /// Caller persists the returned proposal and candidate ledger together.
@@ -186,13 +198,25 @@ impl Program {
         if cast.ruleset != self.ruleset {
             return Err(WrongRuleset);
         }
+        if let Some(m) = &step.mixed {
+            if m.fraction != "each_type"
+                || m.allocation != "one_event"
+                || m.types[0] == m.types[1]
+                || m.types.iter().any(|k| !valid(k))
+                || !matches!(step.success, Success::Floor { divisor: 2 })
+            {
+                return Err(InvalidArtifact);
+            }
+        }
+        let width = step.dice(&cast.level)? as usize;
         if !valid(&cast.id)
             || ledger.contains(&cast.id)
             || cast.action != self.action
             || cast.targets.is_empty()
             || cast.saves.len() != cast.targets.len()
             || (matches!(step.scope, Scope::One) && cast.targets.len() != 1)
-            || cast.faces.len() != step.dice(&cast.level)? as usize
+            || width == 0
+            || cast.faces.len() != width * self.kinds().len()
             || cast.faces.iter().any(|v| *v == 0 || *v > step.sides)
         {
             return Err(InvalidRequest);
@@ -202,18 +226,38 @@ impl Program {
             return Err(InvalidRequest);
         }
         let total = cast.faces.iter().sum::<u32>();
+        let mut components = BTreeMap::new();
         let mut amounts = BTreeMap::new();
         for outcome in cast.saves {
             if !valid(&outcome.target) || !pending.remove(&outcome.target) {
                 return Err(InvalidRequest);
             }
-            let amount = if outcome.success {
-                match step.success {
-                    Success::None => 0,
-                    Success::Floor { divisor } => total / divisor,
+            let saved = |total: u32| {
+                if outcome.success {
+                    match step.success {
+                        Success::None => 0,
+                        Success::Floor { divisor } => total / divisor,
+                    }
+                } else {
+                    total
                 }
+            };
+            let amount = if let Some(m) = &step.mixed {
+                let parts: BTreeMap<_, _> = m
+                    .types
+                    .iter()
+                    .cloned()
+                    .zip(
+                        cast.faces
+                            .chunks_exact(width)
+                            .map(|faces| saved(faces.iter().sum())),
+                    )
+                    .collect();
+                let sum = parts.values().sum();
+                components.insert(outcome.target.clone(), parts);
+                sum
             } else {
-                total
+                saved(total)
             };
             amounts.insert(outcome.target, amount);
         }
@@ -225,6 +269,7 @@ impl Program {
             damage_type: step.damage_type.clone(),
             total,
             amounts,
+            components,
         })
     }
 }
@@ -240,6 +285,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "d".into(),
             step: Step {
+                mixed: None,
                 consequences: vec![],
                 direct: None,
                 selection: None,
