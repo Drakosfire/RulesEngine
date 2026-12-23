@@ -429,7 +429,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "39b92a4d7b08b069e656297f70c2d302b0fcc5bc31fb344c8b7de1bf7ef1fd90",
+                "cae97f92b314860622c93416ea564c70e376e056bc324f23b0b2cc4e42cf6733",
             ],
         )
         .map(Self)
@@ -495,13 +495,24 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     };
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
-        json!({"status":"quoted","area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
+        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"width":spec["width"],"radius":spec["radius"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
     )
 }
 
 #[cfg(test)]
 mod quote_tests {
     use super::*;
+    #[test]
+    fn quote_preserves_both_dimensions_without_inferring_consequences() {
+        let spec = json!({"shape":"line","extent":75,"width":10,"price":1,"turn_limit":1,"level":2,"damage":{"ability":"dexterity","damage_type":"test","scope":"simultaneous","success":{"kind":"floor","divisor":2},"base":2,"sides":8,"growth":{"basis":"slot","base":2,"increment":1}}});
+        let input = json!({"turn_spends":0,"dc":14,"caps":{"2":2},"remaining":{"2":2},"slot":2});
+        let q = save_quote(&spec, &input).unwrap();
+        for field in ["shape", "extent", "width"] {
+            assert_eq!(q[field], spec[field]);
+        }
+        assert!(q["radius"].is_null() && q["area_effect"].is_null());
+    }
+
     #[test]
     fn quote_only_funded_levels_and_recompute_pool() {
         let spec = json!({"price":1,"turn_limit":1,"level":2,"damage":{"ability":"constitution","damage_type":"test","scope":"one","success":{"kind":"none"},"base":2,"sides":8,"growth":{"basis":"slot","base":2,"increment":2}}});
