@@ -225,6 +225,80 @@ def run(worker, folder):
     assert attack("miss", {"source": poison})["mode"] == "disadvantage"
     assert attack("miss", {"miss": poison})["mode"] == "normal"
     assert attack("miss", {"source": poison, "miss": program})["mode"] == "normal"
+
+    def melee(action, kind, die, operation, bound, level, count, face, immune):
+        actors["pass"]["defenses"] = (
+            [
+                dict(
+                    key="gm",
+                    source="gm",
+                    kind="immunity",
+                    damage_types=[kind],
+                    qualifiers=[],
+                    bypasses=[],
+                )
+            ]
+            if immune
+            else []
+        )
+        data = attack("pass", {}, True)
+        state = data["snapshot"]
+        state["review"]["grant"] = dict(
+            action=action,
+            level=level,
+            class_level=level,
+            proficiency=2 + (level - 1) // 4,
+            modifier=4,
+        )
+        data["expected"] = digest(state)
+
+        def reply(value):
+            pending = ask(data)
+            assert pending["status"] == "ask", pending
+            data["answers"].append(dict(request=pending["request"], value=value))
+            return pending["decision"]
+
+        assert reply(["pass"])["count"] == 1
+        assert reply(dict(d20=[face], dice={}))["kind"] == "attack"
+        dice = count * (2 if face == 20 else 1)
+        if face != 1:
+            q = reply(dict(faces=[1] * dice, apply=False))
+            assert q["count"] == dice and q["sides"] == die
+        result = ask(data)
+        assert (
+            result["status"] == "proposal"
+            and not result.get("payment")
+            and result == ask(data)
+        ), result
+        (event,) = result["events"]
+        if face == 1:
+            assert "timed_effect" not in event
+            return
+        assert event["life"]["hp"] == 20 - (0 if immune else dice)
+        term = dict(kind="prevent", operation=operation, expires=bound)
+        assert event["timed_effect"] == dict(
+            source="source",
+            target="pass",
+            action=action,
+            change=term,
+            program=digest(term),
+        )
+
+    for params in [
+        ("spell_chill_touch", "Necrotic", 10, "regain_hp", "source_next_end"),
+        (
+            "spell_shocking_grasp",
+            "Lightning",
+            8,
+            "opportunity_attack",
+            "target_next_start",
+        ),
+    ]:
+        for count, level in enumerate([1, 5, 11, 17], 1):
+            for face in [1, 15, 20]:
+                for immune in [False, True]:
+                    melee(*params, level, count, face, immune)
+    print("48 melee hit, miss, immunity, and tier controls passed")
     print("36 paid hit controls and later attack interactions passed")
     print("Split saves, immunity, payment, stale replies and later attack modes passed")
 
