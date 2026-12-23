@@ -2,6 +2,10 @@
 pub mod applicability;
 use super::*;
 mod timeline;
+
+pub(crate) fn restored_hp(current: u32, maximum: u32, amount: u32) -> u32 {
+    amount.min(maximum.saturating_sub(current))
+}
 pub use timeline::History;
 
 #[derive(Deserialize)]

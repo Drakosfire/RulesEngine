@@ -132,7 +132,7 @@ impl Life {
                     }
                 }
                 Action::Healing { amount } => {
-                    let restored = amount.min(s.maximum - s.hp);
+                    let restored = restored_hp(s.hp, s.maximum, amount);
                     s.hp += restored;
                     if restored > 0 {
                         a.reset(false)
