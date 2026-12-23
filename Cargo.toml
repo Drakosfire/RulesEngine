@@ -64,3 +64,8 @@ required-features = ["controls"]
 name = "attacks"
 path = "src/bin/attacks.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "reaction-probe"
+path = "src/bin/reaction_probe.rs"
+required-features = ["controls"]
