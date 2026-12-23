@@ -14,6 +14,24 @@ fn hit_effect(
     let Some(term) = spec.get("on_hit") else {
         return Ok(None);
     };
+    if term["kind"] == "prevent" {
+        if spec["delivery"] != "melee"
+            || spec["count"] != 1
+            || spec["price"] != 0
+            || term.as_object().is_none_or(|v| v.len() != 3)
+            || !matches!(
+                (term["operation"].as_str(), term["expires"].as_str()),
+                (Some("regain_hp"), Some("source_next_end"))
+                    | (Some("opportunity_attack"), Some("target_next_start"))
+            )
+            || action.as_str().is_none_or(str::is_empty)
+            || caster.is_empty()
+            || target.is_empty()
+        {
+            return Err(InvalidArtifact);
+        }
+        return Ok(hit.then(||json!({"source":caster,"target":target,"action":action,"change":term,"program":hash(term)})));
+    }
     if term["kind"] == "condition" {
         if term["until"] != "end_caster_next_turn"
             || term["prevents_condition"] != true
@@ -527,6 +545,29 @@ mod tests {
         );
         spec["on_hit"]["expires"] = json!("target_next_start");
         assert!(bind(&spec, true).is_err());
+    }
+
+    #[test]
+    fn prevention_needs_a_hit_and_a_supported_scope() {
+        for (op, bound) in [
+            ("regain_hp", "source_next_end"),
+            ("opportunity_attack", "target_next_start"),
+        ] {
+            let mut spec = json!({"count":1,"price":0,"delivery":"melee","on_hit":{"kind":"prevent","operation":op,"expires":bound}});
+            let bind =
+                |s: &Value, hit| hit_effect(s, hit, "caster", "recipient", &json!("opaque"), None);
+            assert_eq!(bind(&spec, false).unwrap(), None);
+            let change = &spec["on_hit"];
+            assert_eq!(
+                bind(&spec, true).unwrap().unwrap(),
+                json!({"source":"caster","target":"recipient","action":"opaque","change":change,"program":hash(change)})
+            );
+            spec["on_hit"]["expires"] = json!("now");
+            assert!(bind(&spec, true).is_err());
+            spec["on_hit"]["expires"] = json!(bound);
+            spec["on_hit"]["operation"] = json!("reaction");
+            assert!(bind(&spec, true).is_err());
+        }
     }
 
     #[test]
