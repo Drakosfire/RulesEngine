@@ -420,3 +420,93 @@ mod tests {
         assert!(s.pending.is_none());
     }
 }
+
+/// Release-only admission. Synthetic identity controls are never data sources.
+pub struct SaveFactory(ValidatedRule);
+impl SaveFactory {
+    pub fn admit(raw: &str) -> Result<Self, EvaluationError> {
+        parsed_and_verified(raw, &PINS[..1]).map(Self)
+    }
+
+    /// Pure quote over a server-bound grant. No mutation or authorization.
+    pub fn quote(&self, input: &Value) -> Result<Value, EvaluationError> {
+        let key = text(&input["action"])?;
+        let route = self.0.body["decision"]["routes"]
+            .as_array()
+            .ok_or(InvalidArtifact)?
+            .iter()
+            .find(|r| r["id"] == key)
+            .ok_or(InvalidRequest)?;
+        let step = &route["steps"][0];
+        if step["op"] != "save_damage" {
+            return Err(InvalidRequest);
+        }
+        save_quote(step, input)
+    }
+}
+
+fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
+    let price = number(&spec["price"])?;
+    let slot = &input["slot"];
+    let (level, payment) = if price == 0 {
+        if !slot.is_null() || spec["level"] != 0 {
+            return Err(InvalidRequest);
+        }
+        (json!({"character":number(&input["level"])?}), Value::Null)
+    } else {
+        if number(&input["turn_spends"])? >= number(&spec["turn_limit"])? {
+            return Ok(hold("turn limit"));
+        }
+        let src = json!({"usage":"spell_slots","dc":input["dc"],"level":spec["level"],"pools":input["caps"]});
+        let mut state = input.clone();
+        state["authorized_pools"] = json!(input["remaining"]
+            .as_object()
+            .ok_or(InvalidRequest)?
+            .keys()
+            .collect::<Vec<_>>());
+        let available = options(&src, &state, spec)?;
+        if available.is_empty() {
+            return Ok(hold("slots"));
+        }
+        if slot.is_null() {
+            let levels = available.iter().map(|v| &v["level"]).collect::<Vec<_>>();
+            return Ok(
+                json!({"status":"ask","request":digest(input),"decision":{"kind":"slot","options":levels}}),
+            );
+        }
+        let chosen = available
+            .iter()
+            .find(|v| v["level"] == *slot)
+            .ok_or(InvalidRequest)?;
+        (
+            json!({"slot":slot}),
+            json!({"slot":slot,"spent":price,"remaining":number(&chosen["remaining"])?-price}),
+        )
+    };
+    let (count, sides) = damage::pool(&spec["damage"], &level)?;
+    Ok(
+        json!({"status":"quoted","level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
+    )
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+    #[test]
+    fn quote_only_funded_levels_and_recompute_pool() {
+        let spec = json!({"price":1,"turn_limit":1,"level":2,"damage":{"ability":"constitution","damage_type":"test","scope":"one","success":{"kind":"none"},"base":2,"sides":8,"growth":{"basis":"slot","base":2,"increment":2}}});
+        let mut input = json!({"turn_spends":0,"dc":14,"caps":{"1":1,"2":2,"3":2,"4":1},"remaining":{"1":1,"2":0,"3":2}});
+        assert_eq!(
+            save_quote(&spec, &input).unwrap()["decision"]["options"],
+            json!([3])
+        );
+        input["slot"] = json!(2);
+        assert!(save_quote(&spec, &input).is_err());
+        input["slot"] = json!(3);
+        let q = save_quote(&spec, &input).unwrap();
+        assert_eq!(q["count"], 4);
+        assert_eq!(q["payment"]["remaining"], 1);
+        input["turn_spends"] = json!(1);
+        assert_eq!(save_quote(&spec, &input).unwrap()["status"], "hold");
+    }
+}
