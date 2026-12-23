@@ -35,7 +35,14 @@ fn admit_pinned(raw: &str, engine: Engine, pins: &[&str]) -> Result<Compiled> {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct TypeAnswer {
+    tag: String,
+    matches: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Recipient {
+    type_answer: Option<TypeAnswer>,
     observation: Option<damage::Observation>,
     scope: Scope,
     bonuses: Map<String, i32>,
@@ -54,6 +61,33 @@ struct EventInput {
     histories: Map<String, Value>,
     repeat_dc: Map<String, u32>,
     answers: Map<String, RollAnswer>,
+}
+/// Bind the answer to the exact type asked about. The operation comes only
+/// from the admitted program and cannot be asserted by an actor snapshot.
+fn initial_modifier(step: &Value, facts: &Recipient) -> Result<Option<Contribution>> {
+    match (step.get("type_save"), &facts.type_answer) {
+        (None, None) => Ok(None),
+        (Some(term), Some(answer)) => {
+            let op = term["op"].as_str().ok_or(InvalidArtifact)?;
+            if !matches!(op, "fail" | "disadvantage")
+                || term["type"].as_str().is_none_or(str::is_empty)
+            {
+                return Err(InvalidArtifact);
+            }
+            if term["type"] != answer.tag {
+                return Err(InvalidRequest);
+            }
+            Ok(answer.matches.then(|| Contribution {
+                source: answer.tag.clone(),
+                kind: "creature_type".into(),
+                rule: answer.tag.clone(),
+                abilities: vec![],
+                op: op.into(),
+                value: 0,
+            }))
+        }
+        _ => Err(InvalidRequest),
+    }
 }
 struct Session {
     context: String,
@@ -80,12 +114,21 @@ impl Session {
         selection: &Selection,
         snap: &Snapshot,
         conditions: &Set<String>,
+        exception: Option<&Contribution>,
     ) -> Result<Option<Value>> {
-        let Some(base) = facts.bonuses.get(roll.ability) else {
+        let forced = exception.is_some_and(|c| c.op == "fail");
+        let Some(base) = (if forced {
+            Some(&0)
+        } else {
+            facts.bonuses.get(roll.ability)
+        }) else {
             self.missing.push(json!([actor, roll.ability, "base"]));
             return Ok(None);
         };
         let mut sources = vec![];
+        if let Some(c) = exception {
+            sources.push((c.source.as_str(), c));
+        }
         for c in &plan.contributions {
             if c.kind == "condition" && conditions.contains(&c.source) {
                 sources.push((c.source.as_str(), c))
@@ -387,6 +430,7 @@ impl Compiled {
                 &chosen[id],
                 &snap,
                 &conditions[id],
+                initial_modifier(&step, &input.facts[id])?.as_ref(),
             )? {
                 saves.push(json!({"target":id,"success":answer["success"]}));
             }
@@ -498,6 +542,7 @@ impl Compiled {
                 selected,
                 &snap,
                 &conditions[id],
+                None,
             )?
             else {
                 unresolved = true;
@@ -596,6 +641,7 @@ impl Compiled {
                     &selected,
                     &snap,
                     &labels,
+                    None,
                 )?
                 else {
                     waiting = true;
