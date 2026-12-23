@@ -1,0 +1,94 @@
+//! The host supplies active instances only. Resolve each action against the
+//! admitted artifacts. Rebuild the unspent set on every private replay.
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Active {
+    id: String,
+    target: String,
+    action: String,
+    program: String,
+}
+
+pub(super) struct Modifier {
+    id: String,
+    target: String,
+    incoming: bool,
+}
+
+pub(in super::super) fn valid_roll(term: &Value, incoming: bool) -> bool {
+    let (role, mode, until) = if incoming {
+        ("defender", "advantage", "end_of_casters_next_turn")
+    } else {
+        ("attacker", "disadvantage", "end_of_recipients_next_turn")
+    };
+    term == &json!({"kind":"next_attack","role":role,"mode":mode,"until":until})
+}
+
+pub(super) fn pending(
+    attacks: &Attacks,
+    factory: Option<&crate::action_factory::SaveFactory>,
+    review: &Value,
+    snap: &Snapshot,
+) -> Result<Vec<Modifier>> {
+    let Some(items) = review.get("next_attacks") else {
+        return Ok(vec![]);
+    };
+    let active: Vec<Active> = decode(items)?;
+    let mut ids = Set::new();
+    let mut result = Vec::new();
+    for item in active {
+        if item.id.trim().is_empty()
+            || !ids.insert(item.id.clone())
+            || !snap.actors.contains_key(&item.target)
+        {
+            return Err(InvalidRequest);
+        }
+        let incoming = attacks.artifact["decision"]["routes"]
+            .as_array()
+            .ok_or(InvalidArtifact)?
+            .iter()
+            .find(|r| r["id"] == item.action)
+            .and_then(|r| r["steps"][0].get("on_hit"));
+        let outgoing = factory.and_then(|f| f.failed_roll(&item.action));
+        let (term, against) = match (incoming, outgoing) {
+            (Some(term), None) => (term, true),
+            (None, Some(term)) => (term, false),
+            _ => return Err(InvalidRequest),
+        };
+        if !valid_roll(term, against) || hash(term) != item.program {
+            return Err(InvalidRequest);
+        }
+        result.push(Modifier {
+            id: item.id,
+            target: item.target,
+            incoming: against,
+        });
+    }
+    Ok(result)
+}
+
+// All eligible instances see the same roll, including opposed sources.
+// Spending is exposed only on a completed proposal, never on a question.
+pub(super) fn apply(
+    active: &mut Vec<Modifier>,
+    actor: &str,
+    target: &str,
+    flags: &mut (bool, bool),
+) -> Set<String> {
+    let mut spent = Set::new();
+    active.retain(|m| {
+        if m.target != if m.incoming { target } else { actor } {
+            return true;
+        }
+        if m.incoming {
+            flags.0 = true
+        } else {
+            flags.1 = true
+        }
+        spent.insert(m.id.clone());
+        false
+    });
+    spent
+}

@@ -437,10 +437,17 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "ba7d7700deb91be73485d0afdec39898a95c93711e0b0e87b9956b6269238020",
+                "cfb5bb0c361680524c5fbab06d932a4578fafa17c171f5644fc3878d3192277c",
             ],
         )
         .map(Self)
+    }
+    pub(crate) fn failed_roll(&self, action: &str) -> Option<&Value> {
+        self.0.body["decision"]["routes"]
+            .as_array()?
+            .iter()
+            .find(|r| r["id"] == action)?["steps"][0]["damage"]
+            .get("on_failure")
     }
     pub(crate) fn batch_pin(&self) -> Result<&str, EvaluationError> {
         text(&self.0.body["decision"]["batch"])
@@ -538,6 +545,8 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
         "type_save",
         "mixed",
         "terrain",
+        "on_failure",
+        "perception",
         "pools",
         "object_damage",
         "alternative",
