@@ -1,6 +1,6 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
 use rulesengine::{
-    damage::allocation,
+    damage::{self, allocation},
     lifecycle::subscriptions::{
         self,
         life::{self, applicability},
@@ -24,15 +24,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        // Only names from the admitted composition artifact may select files.
+        // Attack-only releases remain compatible with this worker.
+        let mut programs = std::collections::BTreeMap::new();
+        let saves = if PathBuf::from(&args[1])
+            .join("multitarget.json")
+            .try_exists()?
+        {
+            let selectors =
+                applicability::admit(&read("selectors")?).map_err(|e| format!("{e:?}"))?;
+            let engine = applicability::interactions::admit(&read("interactions")?, selectors)
+                .map_err(|e| format!("{e:?}"))?;
+            let raw = read("multitarget")?;
+            let compiled = applicability::interactions::multitarget::admit(&raw, engine)
+                .map_err(|e| format!("{e:?}"))?;
+            let artifact: serde_json::Value = serde_json::from_str(&raw)?;
+            for route in artifact["decision"]["routes"].as_array().ok_or("routes")? {
+                let name = route["id"].as_str().ok_or("action")?;
+                if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                {
+                    return Err("action".into());
+                }
+                let program = damage::admit(&read(name)?).map_err(|e| format!("{e:?}"))?;
+                programs.insert(name.to_string(), program);
+            }
+            Some(compiled)
+        } else {
+            None
+        };
         let mut output = io::stdout().lock();
         for line in io::stdin().lock().lines() {
             let line = line?;
             if line.len() > 4194304 {
                 return Err("request too large".into());
             }
-            let reply = serde_json::from_str(&line)
+            let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
-                .and_then(|v| attacks.evaluate(&life, &sub, &policy, v).ok())
+                .and_then(|mut v| {
+                    if v.get("save_damage").is_some() {
+                        let trial = v.get_mut("save_damage")?.take();
+                        let program = programs.get(trial["cast"]["action"].as_str()?)?;
+                        saves
+                            .as_ref()?
+                            .evaluate(&life, &sub, &policy, program, &[], trial)
+                            .ok()
+                    } else {
+                        attacks.evaluate(&life, &sub, &policy, v).ok()
+                    }
+                })
                 .unwrap_or_else(|| serde_json::json!({"status":"invalid"}));
             writeln!(output, "{reply}")?;
             output.flush()?;
