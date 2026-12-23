@@ -23,6 +23,8 @@ enum Scope {
 }
 #[derive(Deserialize)]
 struct Step {
+    direct: Option<Direct>,
+
     ability: String,
     damage_type: String,
     base: u32,
@@ -191,6 +193,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "d".into(),
             step: Step {
+                direct: None,
                 ability: "x".into(),
                 damage_type: "y".into(),
                 base: 2,
@@ -227,4 +230,86 @@ pub(crate) fn pool(
         rule.dice(&serde_json::from_value(level.clone()).map_err(|_| InvalidRequest)?)?,
         rule.sides,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Direct {
+    visible: bool,
+    blocked: Vec<String>,
+    save_bonus: BTreeMap<String, i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Observation {
+    visible: bool,
+    cover: String,
+}
+
+fn contribution(
+    policy: Option<&Direct>,
+    observed: Option<&Observation>,
+) -> Result<i32, EvaluationError> {
+    match (policy, observed) {
+        (None, None) => Ok(0),
+        (Some(rule), Some(fact))
+            if (!rule.visible || fact.visible) && !rule.blocked.contains(&fact.cover) =>
+        {
+            rule.save_bonus
+                .get(&fact.cover)
+                .copied()
+                .ok_or(InvalidRequest)
+        }
+        _ => Err(InvalidRequest),
+    }
+}
+
+impl Program {
+    pub(crate) fn initial_bonus(
+        &self,
+        observed: Option<&Observation>,
+    ) -> Result<i32, EvaluationError> {
+        contribution(self.step.direct.as_ref(), observed)
+    }
+}
+
+#[cfg(test)]
+mod direct_tests {
+    use super::*;
+    #[test]
+    fn direct_save_needs_sight_and_a_permitted_degree() {
+        let mut rule = Direct {
+            visible: true,
+            blocked: vec!["total".into()],
+            save_bonus: BTreeMap::from([
+                ("half".into(), 2),
+                ("three_quarters".into(), 5),
+                ("none".into(), 0),
+            ]),
+        };
+        assert!(contribution(Some(&rule), None).is_err());
+        for (degree, bonus) in [("half", 2), ("three_quarters", 5), ("none", 0)] {
+            let mut obs = Observation {
+                visible: true,
+                cover: degree.into(),
+            };
+            assert!(contribution(None, Some(&obs)).is_err());
+            assert_eq!(contribution(Some(&rule), Some(&obs)).unwrap(), bonus);
+            rule.save_bonus.insert(degree.into(), 0);
+            assert_eq!(contribution(Some(&rule), Some(&obs)).unwrap(), 0);
+            obs.visible = false;
+            assert!(contribution(Some(&rule), Some(&obs)).is_err());
+        }
+        for degree in ["total", "unknown"] {
+            assert!(contribution(
+                Some(&rule),
+                Some(&Observation {
+                    visible: true,
+                    cover: degree.into()
+                })
+            )
+            .is_err());
+        }
+    }
 }

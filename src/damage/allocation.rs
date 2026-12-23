@@ -299,6 +299,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "s".into(),
             step: Step {
+                direct: None,
                 ability: "dex".into(),
                 damage_type: "cold".into(),
                 base: 1,
