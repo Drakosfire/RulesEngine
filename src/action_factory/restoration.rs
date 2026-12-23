@@ -1,4 +1,4 @@
-//! Recompute a single recipient from pinned terms, current HP and supplied faces.
+//! Recompute recovery from pinned terms, current HP and supplied faces.
 use super::*;
 use crate::lifecycle::subscriptions::life::restored_hp;
 
@@ -14,7 +14,7 @@ pub(super) fn resolve(
 ) -> Result<Value, EvaluationError> {
     if spec["policy"] != json!({"cap":"maximum_hp","excess":"lost"})
         || spec["restore_temporary"] != false
-        || spec["target"] != "single"
+        || (spec["target"] != "single" && spec["target"] != "chosen")
         || payment.is_null()
     {
         return Err(InvalidArtifact);
@@ -32,49 +32,120 @@ pub(super) fn resolve(
     )?;
     let sides = quantity(&spec["sides"])?;
     let program = &spec["program"];
+    let group = spec["target"] == "chosen";
+    let limit = if group {
+        quantity(&spec["maximum_targets"])?
+    } else {
+        1
+    };
+    if limit == 0 || limit > 6 {
+        return Err(InvalidArtifact);
+    }
     let target = &input["recipient"];
-    if target.is_null() {
-        if !input["faces"].is_null() {
+    if target.is_null() && input["recipients"].is_null() {
+        if !input["faces"].is_null() || !input["answers"].is_null() {
             return Err(InvalidRequest);
         }
         return Ok(
-            json!({"status":"quoted","program":program,"range":spec["range"],"components":spec["components"],"casting_time":spec["casting_time"],"visible":spec["visible"],"count":count,"sides":sides,"modifier":modifier}),
+            json!({"status":"quoted","program":program,"range":spec["range"],"components":spec["components"],"casting_time":spec["casting_time"],"visible":spec["visible"],"count":count,"sides":sides,"modifier":modifier,"limit":limit,"radius":spec["radius_feet"]}),
         );
-    }
-    let id = text(&target["id"])?;
-    let hp = quantity(&target["hp"])?;
-    let max = quantity(&target["maximum"])?;
-    let temporary = quantity(&target["temporary"])?;
-    if hp == 0 || hp >= max || target["defeated"] != false || input["confirmed"] != true {
-        return Err(InvalidRequest);
     }
     let mut context = input.clone();
     let obj = context.as_object_mut().ok_or(InvalidRequest)?;
-    obj.remove("faces");
-    obj.remove("request");
-    let request = digest(&json!([program, context]));
-    if input["faces"].is_null() {
-        return Ok(
-            json!({"status":"ask","request":request,"decision":{"kind":"healing","target":id,"count":count,"sides":sides,"modifier":modifier}}),
-        );
-    }
-    let faces = input["faces"].as_array().ok_or(InvalidRequest)?;
-    if input["request"] != request || faces.len() != count as usize {
-        return Err(InvalidRequest);
-    }
-    let mut total = modifier;
-    for face in faces {
-        let face = quantity(face)?;
-        if !(1..=sides).contains(&face) {
+    let (targets, answers, shared) = if group {
+        if !target.is_null() || !input["faces"].is_null() || !input["request"].is_null() {
             return Err(InvalidRequest);
         }
-        total += i64::from(face);
+        let rows = input["recipients"].as_array().ok_or(InvalidRequest)?;
+        let shared = match (rows.len(), input["roll_mode"].as_str()) {
+            (1, None) if input["roll_mode"].is_null() => false,
+            (2.., Some("shared")) => true,
+            (2.., Some("individual")) => false,
+            _ => return Err(InvalidRequest),
+        };
+        obj.remove("answers");
+        (
+            rows.as_slice(),
+            input["answers"].as_array().ok_or(InvalidRequest)?.clone(),
+            shared,
+        )
+    } else {
+        if target.is_null()
+            || !input["recipients"].is_null()
+            || !input["answers"].is_null()
+            || !input["roll_mode"].is_null()
+        {
+            return Err(InvalidRequest);
+        }
+        obj.remove("faces");
+        obj.remove("request");
+        (
+            std::slice::from_ref(target),
+            if input["faces"].is_null() {
+                vec![]
+            } else {
+                vec![json!({"request":input["request"],"faces":input["faces"]})]
+            },
+            false,
+        )
+    };
+    if input["confirmed"] != true
+        || targets.len() > limit as usize
+        || answers.len() > if shared { 1 } else { targets.len() }
+    {
+        return Err(InvalidRequest);
     }
-    let amount = u32::try_from(total).map_err(|_| InvalidRequest)?;
-    let restored = restored_hp(hp, max, amount);
-    Ok(
-        json!({"status":"proposal","program":program,"target":id,"payment":payment,"hp":hp+restored,"temporary":temporary,"restored":restored,"lost":amount-restored,"receipt":digest(&json!([program,input]))}),
-    )
+    let mut seen = std::collections::HashSet::new();
+    for row in targets {
+        let hp = quantity(&row["hp"])?;
+        quantity(&row["temporary"])?;
+        if hp == 0
+            || hp >= quantity(&row["maximum"])?
+            || row["defeated"] != false
+            || !seen.insert(text(&row["id"])?)
+        {
+            return Err(InvalidRequest);
+        }
+    }
+    let mut events = vec![];
+    let mut amount = 0;
+    for (i, row) in targets.iter().enumerate() {
+        if i == 0 || !shared {
+            let request = digest(&json!([program, context]));
+            let Some(answer) = answers.get(i) else {
+                return Ok(
+                    json!({"status":"ask","request":request,"decision":{"kind":"healing","target":row["id"],"shared":shared,"count":count,"sides":sides,"modifier":modifier}}),
+                );
+            };
+            let faces = answer["faces"].as_array().ok_or(InvalidRequest)?;
+            if answer["request"] != request || faces.len() != count as usize {
+                return Err(InvalidRequest);
+            }
+            let mut total = modifier;
+            for face in faces {
+                let face = quantity(face)?;
+                if !(1..=sides).contains(&face) {
+                    return Err(InvalidRequest);
+                }
+                total += i64::from(face);
+            }
+            amount = u32::try_from(total).map_err(|_| InvalidRequest)?;
+            context = json!([request, faces]);
+        }
+        let hp = quantity(&row["hp"])?;
+        let restored = restored_hp(hp, quantity(&row["maximum"])?, amount);
+        events.push(json!({"target":row["id"],"hp":hp+restored,"temporary":row["temporary"],"restored":restored,"lost":amount-restored}));
+    }
+    let mut result = if group {
+        json!({"events":events})
+    } else {
+        events.remove(0)
+    };
+    result["status"] = json!("proposal");
+    result["program"] = program.clone();
+    result["payment"] = payment;
+    result["receipt"] = json!(digest(&json!([program, input])));
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -133,5 +204,50 @@ mod tests {
         let mut x = i.clone();
         x["score"] = json!(0);
         assert!(quote(&s, &x).is_err());
+    }
+
+    #[test]
+    fn chosen_replay() {
+        let (mut s, mut i) = setup();
+        s["target"] = json!("chosen");
+        s["maximum_targets"] = json!(6);
+        let mut r = i.as_object_mut().unwrap().remove("recipient").unwrap();
+        let mut rows = vec![];
+        for n in 0..6 {
+            r["id"] = json!(n.to_string());
+            r["hp"] = json!(8 + n);
+            rows.push(r.clone());
+        }
+        i["recipients"] = json!(rows);
+        i["answers"] = json!([]);
+        assert!(quote(&s, &i).is_err());
+        i["roll_mode"] = json!("shared");
+        let ask = quote(&s, &i).unwrap();
+        i["answers"] = json!([{"request":ask["request"],"faces":[1,1,1,1]}]);
+        let result = quote(&s, &i).unwrap();
+        assert_eq!(result["events"][5]["restored"], 2);
+        assert_eq!(result["events"][0]["restored"], 7);
+        assert_eq!(result["payment"]["spent"], 1);
+        i["roll_mode"] = json!("individual");
+        assert!(quote(&s, &i).is_err());
+        i["answers"] = json!([]);
+        for n in 0..6 {
+            let q = quote(&s, &i).unwrap();
+            assert_eq!(q["decision"]["target"], n.to_string());
+            i["answers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"request":q["request"],"faces":[1,1,1,n+1]}));
+        }
+        assert_eq!(quote(&s, &i).unwrap()["events"][5]["lost"], 10);
+        i["recipients"][5]["hp"] = json!(12);
+        assert!(quote(&s, &i).is_err());
+        i["answers"] = json!([]);
+        i["recipients"][5]["id"] = json!("0");
+        assert!(quote(&s, &i).is_err());
+        i["recipients"] = json!(rows);
+        r["id"] = json!("7");
+        i["recipients"].as_array_mut().unwrap().push(r);
+        assert!(quote(&s, &i).is_err());
     }
 }
