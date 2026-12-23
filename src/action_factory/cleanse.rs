@@ -9,6 +9,9 @@ struct Recipient {
     maximum: u32,
     temporary: u32,
     conditions: Vec<String>,
+    // Server-owned projection of active, program-verified prohibitions.
+    #[serde(default)]
+    regain_hp_blocked: bool,
 }
 
 pub(super) fn resolve(
@@ -80,7 +83,11 @@ pub(super) fn resolve(
                 _ => ambiguous = true,
             }
         }
-        let restored = restored_hp(row.hp, row.maximum, amount);
+        let restored = if row.regain_hp_blocked {
+            0
+        } else {
+            restored_hp(row.hp, row.maximum, amount)
+        };
         if ambiguous || (available.is_empty() && (mode == "one" || restored == 0)) {
             continue;
         }
