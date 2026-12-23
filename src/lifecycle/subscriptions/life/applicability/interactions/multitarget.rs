@@ -528,9 +528,14 @@ impl Compiled {
                 ended.insert(key.clone());
             }
         }
-        session.finish(Some(
-            json!({"event":outcome,"ended":ended,"selection":chosen,"report":report}),
-        ))
+        let mut result = json!({"event":outcome,"ended":ended,"selection":chosen,"report":report});
+        if outcome["settled"] == true {
+            let effects = spell.consequences(&complete)?;
+            if !effects.is_empty() {
+                result["consequences"] = Value::Array(effects);
+            }
+        }
+        session.finish(Some(result))
     }
 }
 

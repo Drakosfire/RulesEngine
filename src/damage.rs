@@ -1,4 +1,5 @@
 //! Offline resolution of an already-qualified simultaneous damage event.
+mod consequences;
 use super::{parsed_and_verified, EvaluationError, InvalidArtifact, InvalidRequest, WrongRuleset};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +24,8 @@ enum Scope {
 }
 #[derive(Deserialize)]
 struct Step {
+    #[serde(default)]
+    consequences: Vec<consequences::Rule>,
     direct: Option<Direct>,
 
     ability: String,
@@ -193,6 +196,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "d".into(),
             step: Step {
+                consequences: vec![],
                 direct: None,
                 ability: "x".into(),
                 damage_type: "y".into(),
