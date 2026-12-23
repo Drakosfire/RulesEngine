@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "2b6b3aaeca78894845e8ee1c3f601e8ae6b3f48ff9e5111881b66c9e036cda9f",
+                "ccacdba93f0723d796ff6311aad5707b92a503ea3d65af6d745dc7ed9ff5db4c",
             ],
         )
         .map(Self)
@@ -518,13 +518,37 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
-        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"width":spec["width"],"radius":spec["radius"],"consequences":spec["damage"]["consequences"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
+        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"maximum_cubes":spec["maximum_cubes"],"range_feet":spec["range_feet"],"width":spec["width"],"radius":spec["radius"],"consequences":spec["damage"]["consequences"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
     )
 }
 
 #[cfg(test)]
 mod quote_tests {
     use super::*;
+    #[test]
+    fn higher_slot_charges_once_without_changing_fixed_pool() {
+        let mut spec = json!({"shape":"adjacent_cubes","maximum_cubes":4,"range_feet":90,"extent":5,
+            "price":1,"turn_limit":1,"level":3,"damage":{"ability":"dexterity","damage_type":"test",
+            "scope":"simultaneous","success":{"kind":"floor","divisor":2},"base":4,"sides":6,
+            "growth":{"basis":"fixed","base":3}}});
+        let input = json!({"turn_spends":0,"dc":14,"caps":{"5":2},"remaining":{"5":2},"slot":5});
+        let q = save_quote(&spec, &input).unwrap();
+        assert_eq!(q["payment"], json!({"slot":5,"spent":1,"remaining":1}));
+        assert_eq!(q["count"], 4);
+        for field in ["extent", "maximum_cubes", "range_feet"] {
+            assert_eq!(q[field], spec[field]);
+        }
+        for level in [
+            json!({"slot":2}),
+            json!({"slot":10}),
+            json!({"character":5}),
+        ] {
+            assert!(damage::pool(&spec["damage"], &level).is_err());
+        }
+        spec["damage"]["growth"]["increment"] = json!(1);
+        assert!(save_quote(&spec, &input).is_err());
+    }
+
     #[test]
     fn quote_preserves_both_dimensions_without_inferring_consequences() {
         let spec = json!({"shape":"line","extent":75,"width":10,"price":1,"turn_limit":1,"level":2,"damage":{"ability":"dexterity","damage_type":"test","scope":"simultaneous","success":{"kind":"floor","divisor":2},"base":2,"sides":8,"growth":{"basis":"slot","base":2,"increment":1}}});
