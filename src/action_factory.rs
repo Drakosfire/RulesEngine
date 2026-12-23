@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "454d42ce084fa73eccb1d9e93e0041a953a5de14a50837f0f20e7f5d12b26688",
+                "79c9d3fa5fd5049257e15b4558c80387179aa92dad4b370fbe6873918bfff7f9",
             ],
         )
         .map(Self)
@@ -533,8 +533,16 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     let mut result = json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"maximum_cubes":spec["maximum_cubes"],"range_feet":spec["range_feet"],"width":spec["width"],"radius":spec["radius"],"consequences":spec["damage"]["consequences"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]});
-    if let Some(v) = spec["damage"].get("on_death") {
-        result["on_death"] = v.clone();
+    for key in [
+        "on_death",
+        "type_save",
+        "object_damage",
+        "alternative",
+        "visible",
+    ] {
+        if let Some(v) = spec["damage"].get(key) {
+            result[key] = v.clone();
+        }
     }
     if let Some(v) = spec["damage"].get("selection") {
         let selection: damage::Selection =
