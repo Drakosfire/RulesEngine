@@ -64,6 +64,21 @@ def run(worker, folder):
             assert result["removed"] == (choices if heal else ["Poisoned"])
             assert result["hp"] == (80 + (level - 6) * 10 if heal else 10)
             assert result["temporary"] == 12
+            blocked = dict(
+                x=dict(facts, regain_hp_blocked=True),
+                hurt=dict(facts, regain_hp_blocked=True, conditions=[]),
+            )
+            blocked_quote = ask(**dict(data, candidates=blocked))
+            assert blocked_quote["options"] == {
+                "x": {"choices": choices, "restored": 0}
+            }
+            cured = ask(**dict(v, candidates=blocked))
+            assert cured["removed"] == result["removed"]
+            assert cured["hp"] == 10 and cured["temporary"] == 12
+            assert cured["payment"] == result["payment"]
+            assert (
+                ask(**dict(v, candidates=blocked, target="hurt"))["status"] == "invalid"
+            )
             for change in [
                 dict(target="duplicate"),
                 dict(choice="Prone"),
