@@ -58,3 +58,13 @@ existing resource selector excludes unknown, exhausted and lower pools.
 The damage program determines dice and basis. A quote carries a proposed
 payment only. The host must recompute it against current locked facts,
 match the settled damage artifact and charge once in the encounter write.
+
+### Transitive admission for live save programs
+
+The production factory digest commits to the simultaneous batch. That
+batch commits to an exact damage program for each discovered action.
+The worker checks this chain on startup. Never accept a pin or filename
+from a cast. Isolated offline control entry points keep their original
+allowlists. A quote carries the area consequence separately from the
+damage amount. A successful save cannot suppress it. The host must
+preserve the quoted consequence and confirm table adjudication.

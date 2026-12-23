@@ -425,7 +425,17 @@ mod tests {
 pub struct SaveFactory(ValidatedRule);
 impl SaveFactory {
     pub fn admit(raw: &str) -> Result<Self, EvaluationError> {
-        parsed_and_verified(raw, &PINS[..1]).map(Self)
+        parsed_and_verified(
+            raw,
+            &[
+                PINS[0],
+                "39b92a4d7b08b069e656297f70c2d302b0fcc5bc31fb344c8b7de1bf7ef1fd90",
+            ],
+        )
+        .map(Self)
+    }
+    pub(crate) fn batch_pin(&self) -> Result<&str, EvaluationError> {
+        text(&self.0.body["decision"]["batch"])
     }
 
     /// Pure quote over a server-bound grant. No mutation or authorization.
@@ -485,7 +495,7 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     };
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
-        json!({"status":"quoted","level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
+        json!({"status":"quoted","area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
     )
 }
 
