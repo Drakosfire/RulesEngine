@@ -2,6 +2,29 @@
 use super::*;
 use crate::action_factory::Session;
 
+/// Bind the reviewed trigger to actual combatants. No damage or critical multiplier enters this decision.
+fn hit_effect(
+    spec: &Value,
+    hit: bool,
+    caster: &str,
+    target: &str,
+    action: &Value,
+) -> Result<Option<Value>> {
+    let Some(term) = spec.get("on_hit") else {
+        return Ok(None);
+    };
+    if term.as_object().is_none_or(|o| o.len() != 4)
+        || term["kind"] != "reduce_speed"
+        || term["expires"] != "source_next_start"
+        || term["include_special"] != true
+        || !matches!(term["feet"].as_u64(), Some(1..=100))
+        || action.as_str().is_none_or(str::is_empty)
+    {
+        return Err(InvalidArtifact);
+    }
+    Ok(hit.then(|| json!({"source":caster,"target":target,"action":action,"change":term})))
+}
+
 pub struct Attacks {
     engine: Engine,
     artifact: Value,
@@ -353,6 +376,9 @@ impl Attacks {
             let source = json!([input.cast, i]).to_string();
             let mut event =
                 json!({"source":source,"target":id,"roll":roll,"hit":hit,"critical":critical});
+            if let Some(effect) = hit_effect(spec, hit, &caster, id, &grant["action"])? {
+                event["timed_effect"] = effect;
+            }
             if !hit {
                 events.push(event);
                 continue;
@@ -456,6 +482,20 @@ fn resolve_face(spec: &Value, roll: &mut Value) -> Result<(bool, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bind_timed_change_only_to_hits() {
+        let mut spec = json!({"on_hit":{"kind":"reduce_speed","feet":15,"include_special":true,"expires":"source_next_start"}});
+        let bind = |s: &Value, hit| hit_effect(s, hit, "caster", "victim", &json!("opaque"));
+        assert!(bind(&spec, false).unwrap().is_none());
+        assert!(bind(&json!({}), true).unwrap().is_none());
+        assert_eq!(
+            bind(&spec, true).unwrap().unwrap(),
+            json!({"source":"caster","target":"victim","action":"opaque","change":spec["on_hit"]})
+        );
+        spec["on_hit"]["expires"] = json!("target_next_start");
+        assert!(bind(&spec, true).is_err());
+    }
+
     #[test]
     fn face_exceptions_override_modified_comparison() {
         let spec = json!({"natural":[{"natural_roll":1,"hits":false,"critical":false},{"natural_roll":20,"hits":true,"critical":true}]});
