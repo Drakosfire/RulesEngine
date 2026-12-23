@@ -7,7 +7,7 @@ import sys
 from condition_release import digest
 
 
-def run(ask):
+def fixture(ask):
     actors = {
         i: dict(
             origin=i,
@@ -81,6 +81,13 @@ def run(ask):
         assert "request" in q and "events" not in q, q
         data["answers"].append(dict(request=q["request"], value=value))
         return q["decision"]
+
+    return snap, attack, reply
+
+
+def run(ask):
+    snap, attack, reply = fixture(ask)
+    base = snap["base"]
 
     def grant(effect, key):
         assert effect["program"] == digest(effect["change"])

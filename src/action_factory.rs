@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "cfb5bb0c361680524c5fbab06d932a4578fafa17c171f5644fc3878d3192277c",
+                "3bf1dcaad147f151557dd99143b4274b8fb81967f5e2082d261fc7e4a2f40461",
             ],
         )
         .map(Self)
@@ -546,6 +546,7 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
         "mixed",
         "terrain",
         "on_failure",
+        "delayed",
         "perception",
         "pools",
         "object_damage",

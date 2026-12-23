@@ -458,7 +458,19 @@ impl Attacks {
             )? {
                 event["timed_effect"] = effect;
             }
-            if !hit {
+            if hit {
+                if let Some(term) = spec.get("delayed") {
+                    event["delayed"] = delayed::arm(
+                        term,
+                        &basis,
+                        delayed::Trigger::Hit { critical },
+                        &input.cast,
+                        &caster,
+                        id,
+                        &grant["action"],
+                    )?;
+                }
+            } else if spec.get("miss").is_none() {
                 events.push(event);
                 continue;
             }
@@ -482,6 +494,16 @@ impl Attacks {
             }
             let amount =
                 (faces.iter().sum::<u32>() as i32 + if apply { modifier } else { 0 }).max(0);
+            let amount = if hit {
+                amount
+            } else {
+                let miss = &spec["miss"];
+                let divisor: i32 = decode(&miss["divisor"])?;
+                if miss["kind"] != "floor" || divisor < 2 {
+                    return Err(InvalidArtifact);
+                }
+                amount / divisor
+            };
             let mut report = Report::default();
             let rules = &self.engine.selectors.plan;
             let defenses = rules.defenses(&snap, id, row, &kind, &mut report)?;
