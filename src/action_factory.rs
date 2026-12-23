@@ -489,6 +489,7 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
 mod cleanse;
 mod condition;
 mod restoration;
+mod sight;
 mod temporary;
 mod timed;
 

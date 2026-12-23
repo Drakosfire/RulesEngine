@@ -80,6 +80,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .settle(&life, &sub, &policy, program, trial.take())
                             .ok();
                     }
+                    if let Some(input) = v.get("sight") {
+                        return factory.as_ref()?.sight(input).ok();
+                    }
                     if let Some(input) = v.get("save_quote") {
                         return factory.as_ref()?.quote(input).ok();
                     }
