@@ -1,6 +1,6 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
 use rulesengine::{
-    damage::{self, allocation},
+    damage::allocation,
     lifecycle::subscriptions::{
         self,
         life::{self, applicability},
@@ -26,6 +26,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args[2] == "--stdio" {
         // Only names from the admitted composition artifact may select files.
         // Attack-only releases remain compatible with this worker.
+        let factory = if PathBuf::from(&args[1]).join("factory.json").try_exists()? {
+            Some(
+                rulesengine::action_factory::SaveFactory::admit(&read("factory")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut programs = std::collections::BTreeMap::new();
         let saves = if PathBuf::from(&args[1])
             .join("multitarget.json")
@@ -36,8 +44,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let engine = applicability::interactions::admit(&read("interactions")?, selectors)
                 .map_err(|e| format!("{e:?}"))?;
             let raw = read("multitarget")?;
-            let compiled = applicability::interactions::multitarget::admit(&raw, engine)
-                .map_err(|e| format!("{e:?}"))?;
+            let compiled = match &factory {
+                Some(f) => applicability::interactions::multitarget::admit_release(&raw, engine, f),
+                None => applicability::interactions::multitarget::admit(&raw, engine),
+            }
+            .map_err(|e| format!("{e:?}"))?;
             let artifact: serde_json::Value = serde_json::from_str(&raw)?;
             for route in artifact["decision"]["routes"].as_array().ok_or("routes")? {
                 let name = route["id"].as_str().ok_or("action")?;
@@ -45,18 +56,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 {
                     return Err("action".into());
                 }
-                let program = damage::admit(&read(name)?).map_err(|e| format!("{e:?}"))?;
+                let program = compiled
+                    .admit_damage(name, &read(name)?)
+                    .map_err(|e| format!("{e:?}"))?;
                 programs.insert(name.to_string(), program);
             }
             Some(compiled)
-        } else {
-            None
-        };
-        let factory = if PathBuf::from(&args[1]).join("factory.json").try_exists()? {
-            Some(
-                rulesengine::action_factory::SaveFactory::admit(&read("factory")?)
-                    .map_err(|e| format!("{e:?}"))?,
-            )
         } else {
             None
         };

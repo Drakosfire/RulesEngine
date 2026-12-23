@@ -39,7 +39,10 @@ pub struct Program {
 }
 
 pub fn admit(text: &str) -> Result<Program, EvaluationError> {
-    let rule = parsed_and_verified(text, &include!("damage.in"))?;
+    admit_with_pins(text, &include!("damage.in"))
+}
+pub(crate) fn admit_with_pins(text: &str, pins: &[&str]) -> Result<Program, EvaluationError> {
+    let rule = parsed_and_verified(text, pins)?;
     let body = &rule.body;
     let step = &body["decision"]["routes"][0]["steps"][0];
     if step["op"] != "save_damage" {

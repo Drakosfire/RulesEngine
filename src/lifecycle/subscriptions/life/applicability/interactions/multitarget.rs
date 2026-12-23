@@ -9,7 +9,17 @@ pub struct Compiled {
     engine: Engine,
 }
 pub fn admit(raw: &str, engine: Engine) -> Result<Compiled> {
-    let artifact = parsed_and_verified(raw, &include!("multitarget.in"))?;
+    admit_pinned(raw, engine, &include!("multitarget.in"))
+}
+pub fn admit_release(
+    raw: &str,
+    engine: Engine,
+    factory: &crate::action_factory::SaveFactory,
+) -> Result<Compiled> {
+    admit_pinned(raw, engine, &[factory.batch_pin()?])
+}
+fn admit_pinned(raw: &str, engine: Engine, pins: &[&str]) -> Result<Compiled> {
+    let artifact = parsed_and_verified(raw, pins)?;
     let routes = artifact.body["decision"]["routes"].clone();
     for route in routes.as_array().ok_or(InvalidArtifact)? {
         let step = &route["steps"][0];
@@ -551,5 +561,19 @@ mod tests {
             .unwrap()
             .applies
             .contains("first"));
+    }
+}
+
+impl Compiled {
+    /// Only the admitted batch can authorize a damage program.
+    pub fn admit_damage(&self, action: &str, raw: &str) -> Result<crate::damage::Program> {
+        let step = &self
+            .routes
+            .as_array()
+            .ok_or(InvalidArtifact)?
+            .iter()
+            .find(|route| route["id"] == action)
+            .ok_or(InvalidArtifact)?["steps"][0];
+        crate::damage::admit_with_pins(raw, &[step["damage"].as_str().ok_or(InvalidArtifact)?])
     }
 }
