@@ -36,6 +36,7 @@ fn admit_pinned(raw: &str, engine: Engine, pins: &[&str]) -> Result<Compiled> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipient {
+    observation: Option<damage::Observation>,
     scope: Scope,
     bonuses: Map<String, i32>,
 }
@@ -100,7 +101,7 @@ impl Session {
         let key = roll.stage.to_string();
         let result = plan.save(
             Roll {
-                base: *base,
+                base: base.checked_add(roll.base).ok_or(InvalidRequest)?,
                 ..roll
             },
             &sources,
@@ -304,7 +305,7 @@ impl Compiled {
                 Roll {
                     stage: &stage,
                     ability,
-                    base: 0,
+                    base: spell.initial_bonus(input.facts[id].observation.as_ref())?,
                     dc: input.dc,
                     context: &context,
                 },

@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "59556468ed218a72e192af7f410e65dcbd86507f2438875b4d12ddb4538c5748",
+                "f5c90375b5346fc94816807811e381f35b17e984716cbb213336f73f3db1da78",
             ],
         )
         .map(Self)
@@ -518,7 +518,7 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
-        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"width":spec["width"],"radius":spec["radius"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
+        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"width":spec["width"],"radius":spec["radius"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
     )
 }
 
