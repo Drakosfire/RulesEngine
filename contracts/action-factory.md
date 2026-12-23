@@ -68,3 +68,9 @@ from a cast. Isolated offline control entry points keep their original
 allowlists. A quote carries the area consequence separately from the
 damage amount. A successful save cannot suppress it. The host must
 preserve the quoted consequence and confirm table adjudication.
+
+Revision 15 quotes shape, extent, width and legacy radius from the pinned
+step. The host must compare those fields with its catalog before targeting
+or committing. A line uses extent for length and width for transverse size
+in feet. Area membership stays with the GM. Historical receipt display
+must not extend the worker allowlist.
