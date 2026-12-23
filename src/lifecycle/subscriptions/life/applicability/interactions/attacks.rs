@@ -14,6 +14,15 @@ fn hit_effect(
     let Some(term) = spec.get("on_hit") else {
         return Ok(None);
     };
+    if term["kind"] == "next_attack" {
+        if !valid_roll(term, true)
+            || spec["count"] != 1
+            || action.as_str().is_none_or(str::is_empty)
+        {
+            return Err(InvalidArtifact);
+        }
+        return Ok(hit.then(||json!({"source":caster,"target":target,"action":action,"change":term,"program":hash(term)})));
+    }
     if term["kind"] == "prevent" {
         if spec["delivery"] != "melee"
             || spec["count"] != 1
@@ -57,6 +66,9 @@ fn hit_effect(
     }
     Ok(hit.then(|| json!({"source":caster,"target":target,"action":action,"change":term})))
 }
+
+mod next_roll;
+pub(super) use next_roll::valid_roll;
 
 pub struct Attacks {
     engine: Engine,
@@ -144,7 +156,7 @@ struct Test<'a> {
     ability: &'a str,
     base: i32,
     dc: u32,
-    flags: Option<&'a Facts>,
+    flags: Option<(bool, bool)>,
 }
 impl Attacks {
     fn test(&self, s: &mut Session, snap: &Snapshot, x: &Value, t: Test) -> Result<Value> {
@@ -154,8 +166,8 @@ impl Attacks {
         }
         let mut sources = vec![];
         let mut extra = vec![];
-        if let Some(f) = t.flags {
-            for (flag, name) in [(f.advantage, "advantage"), (f.disadvantage, "disadvantage")] {
+        if let Some((advantage, disadvantage)) = t.flags {
+            for (flag, name) in [(advantage, "advantage"), (disadvantage, "disadvantage")] {
                 if flag {
                     extra.push(Contribution {
                         source: name.into(),
@@ -211,7 +223,17 @@ impl Attacks {
         life: &Life,
         sub: &Subscription,
         policy: &Policy,
+        raw: Value,
+    ) -> Result<Value> {
+        self.evaluate_with_factory(life, sub, policy, raw, None)
+    }
+    pub fn evaluate_with_factory(
+        &self,
+        life: &Life,
+        sub: &Subscription,
+        policy: &Policy,
         mut raw: Value,
+        factory: Option<&crate::action_factory::SaveFactory>,
     ) -> Result<Value> {
         let input: Input = decode(&raw)?;
         raw["answers"] = Value::Null;
@@ -247,6 +269,7 @@ impl Attacks {
         {
             return Err(InvalidRequest);
         }
+        let mut modifiers = next_roll::pending(self, factory, review, &snap)?;
         let actor = snap.actors.get(&caster).ok_or(InvalidRequest)?;
         if hash(&input.snapshot) != input.expected
             || input.snapshot["schema"] != "combat_attacks_v1"
@@ -398,6 +421,8 @@ impl Attacks {
                 return Ok(hold("changed life state"));
             }
             let facts = &input.eligible[id];
+            let mut flags = (facts.advantage, facts.disadvantage);
+            let spent = next_roll::apply(&mut modifiers, &caster, id, &mut flags);
             let mut roll = self.test(
                 &mut s,
                 &snap,
@@ -410,7 +435,7 @@ impl Attacks {
                     ability: "attack_roll",
                     base: bonus,
                     dc: decode(&json!(ac))?,
-                    flags: Some(facts),
+                    flags: Some(flags),
                 },
             )?;
             if roll.get("status").is_some() {
@@ -420,6 +445,9 @@ impl Attacks {
             let source = json!([input.cast, i]).to_string();
             let mut event =
                 json!({"source":source,"target":id,"roll":roll,"hit":hit,"critical":critical});
+            if !spent.is_empty() {
+                event["consumed"] = json!(spent);
+            }
             if let Some(effect) = hit_effect(
                 spec,
                 hit,

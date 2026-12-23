@@ -78,6 +78,7 @@ pub(crate) struct RollPool {
 }
 #[derive(Deserialize)]
 struct Step {
+    on_failure: Option<serde_json::Value>,
     pools: Option<[Component; 2]>,
     mixed: Option<Mixed>,
     selection: Option<Selection>,
@@ -368,6 +369,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "d".into(),
             step: Step {
+                on_failure: None,
                 pools: None,
                 mixed: None,
                 consequences: vec![],
@@ -446,6 +448,9 @@ fn contribution(
 }
 
 impl Program {
+    pub(crate) fn failed_roll(&self) -> Option<&serde_json::Value> {
+        self.step.on_failure.as_ref()
+    }
     pub(crate) fn selected(&self) -> bool {
         self.step.selection.is_some()
     }

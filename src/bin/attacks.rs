@@ -99,7 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 })
                                 .ok()?;
                         }
-                        attacks.evaluate(&life, &sub, &policy, v).ok()
+                        attacks
+                            .evaluate_with_factory(&life, &sub, &policy, v, factory.as_ref())
+                            .ok()
                     }
                 })
                 .unwrap_or_else(|| serde_json::json!({"status":"invalid"}));

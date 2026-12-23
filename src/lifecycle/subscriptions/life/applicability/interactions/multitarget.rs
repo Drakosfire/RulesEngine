@@ -667,6 +667,14 @@ impl Compiled {
         }
         let mut result = json!({"event":outcome,"ended":ended,"selection":chosen,"report":report});
         if outcome["settled"] == true {
+            if let Some(term) = spell.failed_roll() {
+                if saves.len() != 1 || !attacks::valid_roll(term, false) {
+                    return Err(InvalidArtifact);
+                }
+                if saves[0]["success"] == false {
+                    result["timed_effect"] = json!({"source":input.caster,"target":saves[0]["target"],"action":cast["action"],"change":term,"program":hash(term)});
+                }
+            }
             if let Some(markers) = spell.death_markers(&complete, &outcome)? {
                 result["death_markers"] = markers;
             }
@@ -676,6 +684,20 @@ impl Compiled {
             }
         }
         session.finish(Some(result))
+    }
+}
+
+impl Compiled {
+    /// Only the admitted batch can authorize a damage program.
+    pub fn admit_damage(&self, action: &str, raw: &str) -> Result<crate::damage::Program> {
+        let step = &self
+            .routes
+            .as_array()
+            .ok_or(InvalidArtifact)?
+            .iter()
+            .find(|route| route["id"] == action)
+            .ok_or(InvalidArtifact)?["steps"][0];
+        crate::damage::admit_with_pins(raw, &[step["damage"].as_str().ok_or(InvalidArtifact)?])
     }
 }
 
@@ -707,19 +729,5 @@ mod tests {
             .unwrap()
             .applies
             .contains("first"));
-    }
-}
-
-impl Compiled {
-    /// Only the admitted batch can authorize a damage program.
-    pub fn admit_damage(&self, action: &str, raw: &str) -> Result<crate::damage::Program> {
-        let step = &self
-            .routes
-            .as_array()
-            .ok_or(InvalidArtifact)?
-            .iter()
-            .find(|route| route["id"] == action)
-            .ok_or(InvalidArtifact)?["steps"][0];
-        crate::damage::admit_with_pins(raw, &[step["damage"].as_str().ok_or(InvalidArtifact)?])
     }
 }
