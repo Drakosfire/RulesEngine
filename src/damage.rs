@@ -57,6 +57,7 @@ impl Selection {
 #[derive(Deserialize)]
 struct Step {
     selection: Option<Selection>,
+    on_death: Option<consequences::DeathMarker>,
     #[serde(default)]
     consequences: Vec<consequences::Rule>,
     direct: Option<Direct>,
@@ -242,6 +243,7 @@ mod tests {
                 consequences: vec![],
                 direct: None,
                 selection: None,
+                on_death: None,
                 ability: "x".into(),
                 damage_type: "y".into(),
                 base: 2,

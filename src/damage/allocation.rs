@@ -300,6 +300,7 @@ mod tests {
             digest: "s".into(),
             step: Step {
                 selection: None,
+                on_death: None,
                 consequences: vec![],
                 direct: None,
                 ability: "dex".into(),
