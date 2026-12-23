@@ -33,3 +33,18 @@ identity transfer. Never serve this binary.
 Only ask is a new user decision. Hold, cancelled and control_only are
 non-executable. The host must recheck all version pins and balances
 before any future atomic spend. This contract cannot mutate the World.
+
+### H5 simultaneous damage transport
+
+The shipping attacks worker accepts a separate save_damage envelope on
+stdio when the release includes multitarget.json. Only route identifiers
+from that admitted composition artifact select local damage files at startup.
+Requests select admitted programs in memory. The host supplies the accepted
+grant, DC, level, confirmed membership, faces and actor facts. This transport
+does not authorize spending resources or replaying effect programs.
+
+Using the existing synthetic Buddy interaction snapshot stripped of effect
+history and conditions, with two 60 HP actors and opposite saves, the shared
+11 rolled for Acid Splash resolved to 0 and 11. Circle of Death transferred
+with 35 resolving to 17 and 35. Inflict Wounds rejected two recipients.
+A settled result still requires host authorization and atomic persistence.
