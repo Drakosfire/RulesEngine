@@ -69,6 +69,7 @@ fn hit_effect(
 
 mod next_roll;
 pub(super) use next_roll::valid_roll;
+use settlement::Impact;
 
 pub struct Attacks {
     engine: Engine,
@@ -128,6 +129,8 @@ macro_rules! answered {
         }
     };
 }
+
+mod settlement;
 
 fn active(snap: &Snapshot, interaction: &Value, id: &str) -> Result<Selection> {
     let mut rows = vec![];
@@ -247,28 +250,7 @@ impl Attacks {
         let grant = &review["grant"];
         let caster: String = decode(&review["actor"])?;
         let mut snap: Snapshot = decode(&x["base"])?;
-        let pins = &self.engine.selectors.plan.pins;
-        if pins["subscription"] != sub.digest
-            || pins["allocation"] != policy.digest
-            || pins["life"] != life.digest
-        {
-            return Err(InvalidArtifact);
-        }
-        let mut holders = Set::new();
-        if snap.schema != "combat_actor_snapshot_v1"
-            || snap.revision == 0
-            || snap.world.is_empty()
-            || snap.encounter.is_empty()
-            || snap.record.len() != 64
-            || snap.review.len() != 64
-            || snap.effects.values().any(|e| {
-                !snap.actors.contains_key(&e.source)
-                    || e.targets.iter().any(|t| !snap.actors.contains_key(t))
-                    || (e.concentration && !holders.insert(&e.source))
-            })
-        {
-            return Err(InvalidRequest);
-        }
+        self.check_snapshot(life, sub, policy, &snap)?;
         let mut modifiers = next_roll::pending(self, factory, review, &snap)?;
         let actor = snap.actors.get(&caster).ok_or(InvalidRequest)?;
         if hash(&input.snapshot) != input.expected
@@ -414,7 +396,7 @@ impl Attacks {
             let Some(ac) = input.snapshot["ac"][id].as_u64() else {
                 return Ok(hold("AC"));
             };
-            let (Some(hp), Some(maximum)) = (row.hp, row.maximum) else {
+            let (Some(hp), Some(_)) = (row.hp, row.maximum) else {
                 return Ok(hold("hp"));
             };
             if hp == 0 || snap.actors[&caster].hp == Some(0) {
@@ -504,59 +486,30 @@ impl Attacks {
                 }
                 amount / divisor
             };
-            let mut report = Report::default();
-            let rules = &self.engine.selectors.plan;
-            let defenses = rules.defenses(&snap, id, row, &kind, &mut report)?;
-            if !report.missing.is_empty() {
-                return Ok(hold("defenses"));
+            let answer = self.impact(
+                &mut s,
+                &mut snap,
+                &mut ended,
+                Impact {
+                    life,
+                    sub,
+                    policy,
+                    x,
+                    save_bonuses: &review["save_bonuses"],
+                    actor: json!({"scope":facts.scope}),
+                    source: &source,
+                    id,
+                    kind: &kind,
+                    i,
+                    amount,
+                    critical,
+                    event,
+                },
+            )?;
+            if answer.get("status").is_some() {
+                return Ok(answer);
             }
-            let batch = json!({"actors":{(id):{"scope":facts.scope}},"critical":critical,"hit":{"source":source,"state":{"target":id,"hp":hp,"maximum":maximum,"temporary":row.temporary,"defenses":defenses,"adjustments":[]},"kind":kind,"incoming":amount},"request":{"tick":snap.tick.checked_add(1+i as u64).ok_or(InvalidRequest)?,"ledger":[],"effects":[],"answers":[]}});
-            let out = life.resolve(sub, policy, None, &[], decode(&batch)?)?;
-            rules.interruption(sub, &snap, id, &out, &mut report)?;
-            if !report.missing.is_empty() {
-                return Ok(hold("maintenance"));
-            }
-            for (key, decision) in &mut report.maintenance {
-                let mut end = decision["kind"] == "end";
-                if decision["kind"] == "check" {
-                    let ability: String = decode(&decision["ability"])?;
-                    let Some(base) = review["save_bonuses"][id].get(&ability) else {
-                        return Ok(hold("save bonus"));
-                    };
-                    let save = self.test(
-                        &mut s,
-                        &snap,
-                        x,
-                        Test {
-                            actor: id,
-                            stage: "concentration",
-                            target: id,
-                            index: i,
-                            ability: &ability,
-                            base: decode(base)?,
-                            dc: decode(&decision["dc"])?,
-                            flags: None,
-                        },
-                    )?;
-                    if save.get("status").is_some() {
-                        return Ok(save);
-                    }
-                    end = save["success"] == false;
-                    decision["roll"] = save;
-                }
-                if end {
-                    ended.insert(key.clone());
-                    snap.effects.remove(key);
-                }
-            }
-            let state = &out["life"][id];
-            let row = snap.actors.get_mut(id).ok_or(InvalidRequest)?;
-            row.hp = Some(decode(&state["hp"])?);
-            row.temporary = decode(&state["temporary"])?;
-            event["life"] = state.clone();
-            event["damage"] = json!(amount);
-            event["allocation"] = out["allocation"]["targets"][id].clone();
-            event["maintenance"] = json!(report.maintenance);
+            let event = answer;
             events.push(event);
         }
         if s.answers.next().is_some() {

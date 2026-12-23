@@ -1,5 +1,6 @@
 """python tests/delayed_release.py WORKER RELEASE"""
 
+from copy import deepcopy
 import json
 import subprocess
 import sys
@@ -35,6 +36,7 @@ def run(ask):
             assert due["target"] == "target" and due["slot"] == level
             assert due["when"] == "end_target_next_turn"
             assert ask(data) == result
+            settle(ask, snap, due)
 
     pools = {str(n): 1 for n in range(4, 10)}
     action = "spell_vitriolic_sphere"
@@ -91,6 +93,8 @@ def run(ask):
             proposal = result["proposal"]
             due = proposal["delayed"]
             assert sorted(d["target"] for d in due) == failed
+            for item in due:
+                settle(ask, snap, item)
             assert len({d["id"] for d in due}) == len(failed)
             assert all(
                 d["count"] == 5 and d["slot"] == level and not d["critical"]
@@ -101,6 +105,101 @@ def run(ask):
                     1 if k in failed else 2
                 )
     print("24 attacks and 18 two-recipient saves")
+
+
+def settle(ask, base, due):
+    target = due["target"]
+    x = deepcopy(base)
+    row = x["base"]["actors"][target]
+    row.update(hp=70, temporary=1)
+    x["base"]["revision"] += 1
+    x["base"]["tick"] += 3
+    trial = dict(
+        snapshot=x,
+        expected=digest(x),
+        due=due,
+        actor=dict(scope="character"),
+        save_bonuses={},
+        ledger=[],
+        answers=[],
+    )
+
+    def run(**change):
+        return ask({"settle_damage": dict(trial, **change)})
+
+    def answer(value):
+        q = run()
+        assert q["status"] == "ask" and "event" not in q, q
+        trial["answers"].append(dict(request=q["request"], value=value))
+        return q["decision"]
+
+    assert run(ledger=[due["id"]])["status"] == "invalid"
+    assert run(due=dict(due, count=1 + due["count"]))["status"] == "invalid"
+    assert run(due=dict(due, target="other"))["status"] == "invalid"
+    for doubled in [False, True] if due["critical"] else [False]:
+        trial["answers"] = []
+        if due["critical"]:
+            assert answer(doubled)["kind"] == "later_critical_dice"
+        n = due["count"] * (1 + int(doubled))
+        q = answer([2] * n)
+        assert q["kind"] == "delayed_damage" and q["count"] == n and q["sides"] == 4
+        result = run()
+        assert result["status"] == "proposal" and result["settled"] == due["id"], result
+        assert result["event"]["life"]["hp"] == 71 - 2 * n and "payment" not in result
+        assert run() == result
+        assert (
+            run(answers=trial["answers"] + [trial["answers"][-1]])["status"]
+            == "invalid"
+        )
+    # Defense changes invalidate the prior roll. Reroll against current facts.
+    row["defenses"] = [
+        dict(
+            key="acid",
+            source="new",
+            kind="resistance",
+            damage_types=["Acid"],
+            qualifiers=[],
+            bypasses=[],
+        )
+    ]
+    trial["expected"] = digest(x)
+    assert run()["status"] == "invalid"
+    trial["answers"] = []
+    if due["critical"]:
+        answer(False)
+    n = due["count"]
+    answer([2] * n)
+    assert run()["event"]["life"]["hp"] == 71 - n
+    x["base"]["effects"]["focus"] = dict(
+        source=target, targets=[], concentration=True, rule="reviewed:maintenance-only"
+    )
+    trial.update(
+        expected=digest(x), answers=[], save_bonuses={target: {"constitution": 1}}
+    )
+    if due["critical"]:
+        answer(False)
+    answer([2] * n)
+    assert answer(dict(d20=[1], dice={}))["kind"] == "concentration"
+    assert run()["ended"] == ["focus"]
+    trial["answers"][-1]["value"]["d20"] = [20]
+    assert run()["ended"] == []
+    row.update(hp=1, temporary=0)
+    trial.update(expected=digest(x), answers=[])
+    if due["critical"]:
+        answer(False)
+    answer([2] * n)
+    r = run()
+    assert r["event"]["life"]["hp"] == 0 and r["ended"] == ["focus"]
+    row.update(hp=0)
+    x["base"]["effects"] = {}
+    trial.update(expected=digest(x), answers=[])
+    assert run()["status"] == "hold"
+    trial["actor"].update(stable=False, dead=False, successes=0, failures=1)
+    if due["critical"]:
+        answer(True)
+    answer([2] * (2 * n if due["critical"] else n))
+    r = run()
+    assert r["event"]["life"]["failures"] == 2, r
 
 
 if __name__ == "__main__":
