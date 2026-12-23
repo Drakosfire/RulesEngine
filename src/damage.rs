@@ -450,6 +450,9 @@ fn contribution(
 }
 
 impl Program {
+    pub(crate) fn action(&self) -> &str {
+        &self.action
+    }
     pub(crate) fn delayed(&self) -> Option<&serde_json::Value> {
         self.step.delayed.as_ref()
     }

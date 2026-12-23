@@ -74,6 +74,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(trial) = v.get_mut("settle_damage") {
+                        let program = programs.get(trial["due"]["action"].as_str()?);
+                        return attacks
+                            .settle(&life, &sub, &policy, program, trial.take())
+                            .ok();
+                    }
                     if let Some(input) = v.get("save_quote") {
                         return factory.as_ref()?.quote(input).ok();
                     }
