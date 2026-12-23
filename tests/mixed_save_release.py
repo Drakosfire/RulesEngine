@@ -21,6 +21,7 @@ def run(worker, folder):
     rows = json.loads((folder / "saves.json").read_text())["rows"]
     for name, minimum, types in [
         ("Flame Strike", 5, ["Fire", "Radiant"]),
+        ("Ice Storm", 4, ["Bludgeoning", "Cold"]),
         ("Meteor Swarm", 9, ["Bludgeoning", "Fire"]),
     ]:
         row = next(x for x in rows if x["name"] == name)
@@ -39,15 +40,25 @@ def run(worker, folder):
             assert quote["mixed"] == row["save"]["mixed"]
             assert quote["mixed"]["types"] == types
             assert quote["payment"] == dict(slot=level, spent=1, remaining=0)
+            if minimum == 4:
+                assert quote["terrain"] == row["save"]["terrain"]
+                assert quote["pools"] == row["save"]["pools"]
+                assert quote["roll_pools"] == [
+                    {"type": types[0], "count": level - 2, "sides": 10},
+                    {"type": types[1], "count": 4, "sides": 6},
+                ]
+                exercise(ask, row, types, level, level - 2, True)
+                continue
+            assert "roll_pools" not in quote
             dice = level if minimum == 5 else 20
             assert (quote["count"], quote["sides"]) == (dice, 6)
             exercise(ask, row, types, level, dice)
     print(
-        "Six slot levels, typed defenses, split saves, single buffer, overlap, incomplete and stale controls passed"
+        "Twelve slot quotes, typed defenses, split saves, single buffer, overlap, incomplete and stale controls passed"
     )
 
 
-def exercise(ask, row, types, level, dice):
+def exercise(ask, row, types, level, dice, variable=False):
     targets = ["save", "fail", "immune", "split"]
     actors = {
         t: dict(
@@ -100,6 +111,9 @@ def exercise(ask, row, types, level, dice):
     a = dice if dice % 2 else dice + 1
     b = a + 2
     faces = [1 + a - dice] + [1] * (dice - 1) + [1 + b - dice] + [1] * (dice - 1)
+    if variable:
+        faces = [10] + [1] * (dice - 1) + [6, 2, 1, 1]
+        a, b = dice + 9, 10
     trial = dict(
         snapshot=snap,
         expected=digest(snap),
@@ -123,6 +137,10 @@ def exercise(ask, row, types, level, dice):
     def run():
         return ask({"save_damage": trial})
 
+    if variable:
+        for index, bad in [(0, 11), (dice, 7)]:
+            trial["cast"]["faces"] = faces[:index] + [bad] + faces[index + 1 :]
+            assert run()["status"] == "invalid"
     trial["cast"]["faces"] = faces[:-1]
     assert run()["status"] == "invalid"
     trial["cast"]["faces"] = faces
@@ -144,7 +162,7 @@ def exercise(ask, row, types, level, dice):
     assert life["fail"]["hp"] == 100 - a - b
     assert life["immune"]["hp"] == 100
     assert life["split"]["hp"] == 103 - a // 2 - 2 * b
-    faces[0] += 1
+    faces[0] += -1 if variable else 1
     assert run()["status"] == "invalid"
 
 

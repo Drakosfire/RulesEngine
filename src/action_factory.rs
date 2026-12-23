@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "993141880b66ed9b26b35ee7f7172a5dc05a28373ddfcb0820affd4ea4ce15ce",
+                "ba7d7700deb91be73485d0afdec39898a95c93711e0b0e87b9956b6269238020",
             ],
         )
         .map(Self)
@@ -537,6 +537,8 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
         "on_death",
         "type_save",
         "mixed",
+        "terrain",
+        "pools",
         "object_damage",
         "alternative",
         "visible",
@@ -544,6 +546,9 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
         if let Some(v) = spec["damage"].get(key) {
             result[key] = v.clone();
         }
+    }
+    if let Some(pools) = damage::quoted_pools(&spec["damage"], &level)? {
+        result["roll_pools"] = json!(pools);
     }
     if let Some(v) = spec["damage"].get("selection") {
         let selection: damage::Selection =

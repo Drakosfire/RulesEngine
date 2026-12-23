@@ -373,6 +373,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "s".into(),
             step: Step {
+                pools: None,
                 mixed: None,
                 selection: None,
                 on_death: None,

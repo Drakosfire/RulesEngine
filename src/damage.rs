@@ -61,7 +61,24 @@ struct Mixed {
     allocation: String,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Component {
+    #[serde(rename = "type")]
+    kind: String,
+    base: u32,
+    sides: u32,
+    increment: u32,
+}
+#[derive(Serialize, Clone)]
+pub(crate) struct RollPool {
+    #[serde(rename = "type")]
+    kind: String,
+    count: u32,
+    sides: u32,
+}
+#[derive(Deserialize)]
 struct Step {
+    pools: Option<[Component; 2]>,
     mixed: Option<Mixed>,
     selection: Option<Selection>,
     on_death: Option<consequences::DeathMarker>,
@@ -136,7 +153,67 @@ pub struct Proposal {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     components: BTreeMap<String, BTreeMap<String, u32>>,
 }
+pub(crate) fn quoted_pools(
+    spec: &serde_json::Value,
+    level: &serde_json::Value,
+) -> Result<Option<Vec<RollPool>>, EvaluationError> {
+    let step: Step = serde_json::from_value(spec.clone()).map_err(|_| InvalidArtifact)?;
+    if step.pools.is_none() {
+        return Ok(None);
+    }
+    step.roll_pools(&serde_json::from_value(level.clone()).map_err(|_| InvalidRequest)?)
+        .map(Some)
+}
 impl Step {
+    fn roll_pools(&self, level: &Level) -> Result<Vec<RollPool>, EvaluationError> {
+        let count = self.dice(level)?;
+        let Some(components) = &self.pools else {
+            let types = self
+                .mixed
+                .as_ref()
+                .map(|m| m.types.as_slice())
+                .unwrap_or(std::slice::from_ref(&self.damage_type));
+            return Ok(types
+                .iter()
+                .map(|kind| RollPool {
+                    kind: kind.clone(),
+                    count,
+                    sides: self.sides,
+                })
+                .collect());
+        };
+        let (Some(m), Growth::Slot { base, increment }) = (&self.mixed, &self.growth) else {
+            return Err(InvalidArtifact);
+        };
+        if components[0].base != self.base
+            || components[0].sides != self.sides
+            || components[0].increment != *increment
+        {
+            return Err(InvalidArtifact);
+        }
+        components
+            .iter()
+            .zip(&m.types)
+            .map(|(pool, kind)| {
+                if pool.kind != *kind
+                    || !(2..=100).contains(&pool.sides)
+                    || !(1..=100).contains(&pool.base)
+                    || pool.increment > 100
+                {
+                    return Err(InvalidArtifact);
+                }
+                let growth = Growth::Slot {
+                    base: *base,
+                    increment: pool.increment,
+                };
+                Ok(RollPool {
+                    kind: kind.clone(),
+                    count: growth.quantity(pool.base, level)?,
+                    sides: pool.sides,
+                })
+            })
+            .collect()
+    }
     fn dice(&self, level: &Level) -> Result<u32, EvaluationError> {
         self.growth.quantity(self.base, level)
     }
@@ -208,16 +285,26 @@ impl Program {
                 return Err(InvalidArtifact);
             }
         }
-        let width = step.dice(&cast.level)? as usize;
+        let pools = step.roll_pools(&cast.level)?;
+        let mut faces = cast.faces.as_slice();
+        let mut totals = Vec::new();
+        for pool in pools {
+            let (part, rest) = faces
+                .split_at_checked(pool.count as usize)
+                .ok_or(InvalidRequest)?;
+            if part.is_empty() || part.iter().any(|n| *n == 0 || *n > pool.sides) {
+                return Err(InvalidRequest);
+            }
+            totals.push(part.iter().sum::<u32>());
+            faces = rest;
+        }
         if !valid(&cast.id)
             || ledger.contains(&cast.id)
             || cast.action != self.action
             || cast.targets.is_empty()
             || cast.saves.len() != cast.targets.len()
             || (matches!(step.scope, Scope::One) && cast.targets.len() != 1)
-            || width == 0
-            || cast.faces.len() != width * self.kinds().len()
-            || cast.faces.iter().any(|v| *v == 0 || *v > step.sides)
+            || !faces.is_empty()
         {
             return Err(InvalidRequest);
         }
@@ -247,11 +334,7 @@ impl Program {
                     .types
                     .iter()
                     .cloned()
-                    .zip(
-                        cast.faces
-                            .chunks_exact(width)
-                            .map(|faces| saved(faces.iter().sum())),
-                    )
+                    .zip(totals.iter().copied().map(saved))
                     .collect();
                 let sum = parts.values().sum();
                 components.insert(outcome.target.clone(), parts);
@@ -285,6 +368,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "d".into(),
             step: Step {
+                pools: None,
                 mixed: None,
                 consequences: vec![],
                 direct: None,
