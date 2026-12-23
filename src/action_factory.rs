@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "b819416bc7f0ac5eebcc9a4e7ff350c77305f310859806dab1211e5d0e3ad744",
+                "a967661bdaf2dab1025f3648db109771d1280feed4e01ad1a9eee2cae21ae20c",
             ],
         )
         .map(Self)
@@ -525,9 +525,15 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
         return condition::quote_condition(spec, level, payment);
     }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
-    Ok(
-        json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"maximum_cubes":spec["maximum_cubes"],"range_feet":spec["range_feet"],"width":spec["width"],"radius":spec["radius"],"consequences":spec["damage"]["consequences"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),
-    )
+    let mut result = json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"maximum_cubes":spec["maximum_cubes"],"range_feet":spec["range_feet"],"width":spec["width"],"radius":spec["radius"],"consequences":spec["damage"]["consequences"],"direct":spec["damage"]["direct"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]});
+    if let Some(v) = spec["damage"].get("selection") {
+        let selection: damage::Selection =
+            serde_json::from_value(v.clone()).map_err(|_| InvalidArtifact)?;
+        result["target_limit"] =
+            json!(selection.limit(&serde_json::from_value(level).map_err(|_| InvalidRequest)?)?);
+        result["selection"] = v.clone();
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

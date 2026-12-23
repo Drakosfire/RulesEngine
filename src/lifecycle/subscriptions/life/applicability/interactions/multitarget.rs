@@ -214,6 +214,11 @@ impl Compiled {
         mut raw: Value,
     ) -> Result<Value> {
         let mut input: EventInput = decode(&raw)?;
+        // Only secondary selection gives the first recipient a distinct role.
+        let anchor = match &payload {
+            Payload::Damage(p) if p.selected() => input.targets.first().cloned(),
+            _ => None,
+        };
         input.targets.sort();
         let ids = &input.targets;
         let snap: Snapshot = decode(&input.snapshot["base"])?;
@@ -286,6 +291,9 @@ impl Compiled {
         history_check(&input, &snap, programs)?;
         raw["answers"] = Value::Null;
         raw["targets"] = json!(ids);
+        if let Some(first) = &anchor {
+            raw["anchor"] = json!(first);
+        }
         let context = hash(&json!([self.digest, raw]));
         let mut session = Session {
             context: context.clone(),
@@ -366,9 +374,10 @@ impl Compiled {
                     stage: &stage,
                     ability,
                     base: match spell {
-                        Some(program) => {
-                            program.initial_bonus(input.facts[id].observation.as_ref())?
-                        }
+                        Some(program) => program.initial_bonus(
+                            input.facts[id].observation.as_ref(),
+                            anchor.as_ref() == Some(id),
+                        )?,
                         None => 0,
                     },
                     dc: input.dc,
