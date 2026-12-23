@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "06aaad07009b4ee61f48b55019bcce5f5009ebd476db0af8b0eb9d81753d3da1",
+                "3ee62ae5cf7f85f280cc5a47e458f040016f6e697f856a1ac12a34d98b42bd42",
             ],
         )
         .map(Self)
@@ -456,7 +456,10 @@ impl SaveFactory {
             .find(|r| r["id"] == key)
             .ok_or(InvalidRequest)?;
         let step = &route["steps"][0];
-        if step["op"] == "restore_hp" || step["op"] == "grant_temporary_hp" {
+        if step["op"] == "end_conditions"
+            || step["op"] == "restore_hp"
+            || step["op"] == "grant_temporary_hp"
+        {
             return quote(step, input);
         }
         if step["op"] != "save_damage" && step["op"] != "save_condition" {
@@ -473,6 +476,7 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     quote(spec, input)
 }
 
+mod cleanse;
 mod condition;
 mod restoration;
 mod temporary;
@@ -517,6 +521,9 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     };
     if spec["op"] == "grant_temporary_hp" {
         return temporary::resolve(spec, input, level, payment);
+    }
+    if spec["op"] == "end_conditions" {
+        return cleanse::resolve(spec, input, level, payment);
     }
     if spec["op"] == "restore_hp" {
         return restoration::resolve(spec, input, level, payment);
