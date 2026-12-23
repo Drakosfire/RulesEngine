@@ -26,7 +26,11 @@ impl SaveFactory {
     /// The host binds active, unexpired programs to recipients in the reviewed
     /// snapshot. Only admitted terms can add roll modes. Composition still owns
     /// cancellation, and concentration rolls never receive these attack flags.
-    pub fn apply_attack_conditions(&self, trial: &mut Value) -> Result<(), EvaluationError> {
+    pub fn apply_attack_conditions(
+        &self,
+        trial: &mut Value,
+        from_attack: impl Fn(&Value) -> Option<Value>,
+    ) -> Result<(), EvaluationError> {
         let Some(active) = trial["snapshot"]["review"].get("condition_sources") else {
             return Ok(());
         };
@@ -40,14 +44,16 @@ impl SaveFactory {
                 return Err(InvalidRequest);
             }
             for program in programs.as_array().ok_or(InvalidRequest)? {
-                let step = self.0.body["decision"]["routes"]
+                let term = self.0.body["decision"]["routes"]
                     .as_array()
                     .ok_or(InvalidArtifact)?
                     .iter()
                     .map(|r| &r["steps"][0])
                     .find(|s| s["op"] == "save_condition" && s["program"] == *program)
+                    .map(|step| step["on_failure"].clone())
+                    .or_else(|| from_attack(program))
                     .ok_or(InvalidRequest)?;
-                for mode in step["on_failure"]["attack_roll_modifiers"]
+                for mode in term["attack_roll_modifiers"]
                     .as_array()
                     .ok_or(InvalidArtifact)?
                 {
@@ -107,7 +113,9 @@ mod tests {
         let mut trial = json!({"snapshot":{"review":{"actor":"one","condition_sources":{"one":["a","a"],"two":["a"]}},
             "interaction":{"base":{"actors":{"one":{},"two":{},"three":{}}}}},
             "eligible":{"two":{"advantage":false,"disadvantage":false},"three":{"advantage":false,"disadvantage":false}}});
-        factory.apply_attack_conditions(&mut trial).unwrap();
+        factory
+            .apply_attack_conditions(&mut trial, |_| None)
+            .unwrap();
         assert_eq!(
             trial["eligible"]["two"],
             json!({"advantage":true,"disadvantage":true})
@@ -117,6 +125,8 @@ mod tests {
             json!({"advantage":false,"disadvantage":true})
         );
         trial["snapshot"]["review"]["condition_sources"]["two"] = json!(["foreign"]);
-        assert!(factory.apply_attack_conditions(&mut trial).is_err());
+        assert!(factory
+            .apply_attack_conditions(&mut trial, |_| None)
+            .is_err());
     }
 }

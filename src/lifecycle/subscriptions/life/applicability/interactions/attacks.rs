@@ -9,10 +9,25 @@ fn hit_effect(
     caster: &str,
     target: &str,
     action: &Value,
+    immune: Option<bool>,
 ) -> Result<Option<Value>> {
     let Some(term) = spec.get("on_hit") else {
         return Ok(None);
     };
+    if term["kind"] == "condition" {
+        if term["until"] != "end_caster_next_turn"
+            || term["prevents_condition"] != true
+            || term["opposed_mode"] != "normal"
+            || term["attack_roll_modifiers"] != json!(["outgoing_disadvantage"])
+            || term["ability_check_modifiers"] != json!(["disadvantage"])
+            || term["name"].as_str().is_none_or(str::is_empty)
+            || action.as_str().is_none_or(str::is_empty)
+        {
+            return Err(InvalidArtifact);
+        }
+        let exempt = immune.ok_or(InvalidRequest)?;
+        return Ok((hit && !exempt).then(||json!({"source":caster,"target":target,"action":action,"change":term,"program":hash(term)})));
+    }
     if term.as_object().is_none_or(|o| o.len() != 4)
         || term["kind"] != "reduce_speed"
         || term["expires"] != "source_next_start"
@@ -29,6 +44,16 @@ pub struct Attacks {
     engine: Engine,
     artifact: Value,
     pin: String,
+}
+impl Attacks {
+    pub fn condition_by_digest(&self, program: &Value) -> Option<Value> {
+        self.artifact["decision"]["routes"]
+            .as_array()?
+            .iter()
+            .map(|route| &route["steps"][0]["on_hit"])
+            .find(|term| term["kind"] == "condition" && *program == hash(term))
+            .cloned()
+    }
 }
 pub fn admit(raw: &str, engine: Engine) -> Result<Attacks> {
     let a = parsed_and_verified(raw, &include!("attacks.in"))?;
@@ -59,6 +84,7 @@ struct Facts {
     advantage: bool,
     disadvantage: bool,
     scope: Scope,
+    condition_immune: Option<bool>,
 }
 
 fn hold(reason: &str) -> Value {
@@ -376,7 +402,14 @@ impl Attacks {
             let source = json!([input.cast, i]).to_string();
             let mut event =
                 json!({"source":source,"target":id,"roll":roll,"hit":hit,"critical":critical});
-            if let Some(effect) = hit_effect(spec, hit, &caster, id, &grant["action"])? {
+            if let Some(effect) = hit_effect(
+                spec,
+                hit,
+                &caster,
+                id,
+                &grant["action"],
+                facts.condition_immune,
+            )? {
                 event["timed_effect"] = effect;
             }
             if !hit {
@@ -485,7 +518,7 @@ mod tests {
     #[test]
     fn bind_timed_change_only_to_hits() {
         let mut spec = json!({"on_hit":{"kind":"reduce_speed","feet":15,"include_special":true,"expires":"source_next_start"}});
-        let bind = |s: &Value, hit| hit_effect(s, hit, "caster", "victim", &json!("opaque"));
+        let bind = |s: &Value, hit| hit_effect(s, hit, "caster", "victim", &json!("opaque"), None);
         assert!(bind(&spec, false).unwrap().is_none());
         assert!(bind(&json!({}), true).unwrap().is_none());
         assert_eq!(

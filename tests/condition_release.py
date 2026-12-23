@@ -112,7 +112,7 @@ def run(worker, folder):
         ]:
             assert ask({"save_condition": dict(trial, **bad)})["status"] == "invalid"
 
-    def attack(target, active):
+    def attack(target, active, paid=False):
         review = dict(
             actor="source",
             origin="source",
@@ -144,6 +144,14 @@ def run(worker, folder):
             },
             answers=[],
         )
+        if paid:
+            review["grant"].update(
+                action="spell_ray_of_sickness",
+                turn_spends=0,
+                remaining={"1": 2, "2": 2, "3": 2},
+            )
+            data["expected"] = digest(state)
+            return data
         pending = ask(data)
         if pending.get("status") == "invalid":
             return pending
@@ -165,6 +173,59 @@ def run(worker, folder):
             and roll["count"] == (1 if mode == "normal" else 2)
         ), roll
     assert attack("miss", {"miss": ["unreviewed"]})["status"] == "invalid"
+
+    def paid_attack(slot, face, damage_immune, condition_immune):
+        actors["pass"]["defenses"] = (
+            [
+                dict(
+                    key="gm",
+                    source="gm",
+                    kind="immunity",
+                    damage_types=["Poison"],
+                    qualifiers=[],
+                    bypasses=[],
+                )
+            ]
+            if damage_immune
+            else []
+        )
+        data = attack("pass", {}, True)
+        data["eligible"]["pass"]["condition_immune"] = condition_immune
+
+        def respond(value):
+            pending = ask(data)
+            assert "request" in pending, pending
+            data["answers"].append(dict(request=pending["request"], value=value))
+            return pending["decision"]
+
+        respond(slot)
+        assert respond(["pass"])["count"] == 1
+        respond(dict(d20=[face], dice={}))
+        count = (slot + 1) * (2 if face == 20 else 1)
+        if face != 1:
+            decision = respond(dict(faces=[1] * count, apply=False))
+            assert decision["count"] == count and decision["sides"] == 8
+        result = ask(data)
+        assert result.get("payment") == dict(slot=slot, remaining=1, spent=1), result
+        (event,) = result["events"]
+        assert ("timed_effect" in event) == (face != 1 and not condition_immune)
+        if face != 1:
+            assert event["life"]["hp"] == 20 - (0 if damage_immune else count), event
+        if "timed_effect" in event:
+            effect = event["timed_effect"]
+            assert effect["program"] == digest(effect["change"])
+            return effect["program"]
+
+    for slot in [1, 2, 3]:
+        for damage in [False, True]:
+            for immune in [False, True]:
+                for face in [1, 15, 20]:
+                    paid_attack(slot, face, damage, immune)
+    poison = [paid_attack(1, 15, False, False)]
+    assert attack("miss", {"source": poison})["mode"] == "disadvantage"
+    assert attack("miss", {"miss": poison})["mode"] == "normal"
+    assert attack("miss", {"source": poison, "miss": program})["mode"] == "normal"
+    print("36 paid hit controls and later attack interactions passed")
     print("Split saves, immunity, payment, stale replies and later attack modes passed")
 
 
