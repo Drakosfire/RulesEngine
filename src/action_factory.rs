@@ -106,35 +106,43 @@ fn options(source: &Value, state: &Value, spec: &Value) -> Result<Vec<Value>, Ev
     }
     match text(&source["usage"])? {
         "at_will" => Ok(vec![json!({"resource":"at_will","dc":dc,"level":level})]),
-        "spell_slots" if level > 0 => {
-            if number(&state["turn_spends"])? >= number(&spec["turn_limit"])? {
-                return Ok(vec![]);
-            }
-            let mut choices = vec![];
-            for (key, cap) in source["pools"].as_object().ok_or(InvalidRequest)? {
-                let tier = key.parse::<u64>().map_err(|_| InvalidRequest)?;
-                if !state["authorized_pools"]
-                    .as_array()
-                    .ok_or(InvalidRequest)?
-                    .contains(&json!(key))
-                {
-                    continue;
-                }
-                if tier < level {
-                    continue;
-                }
-                let left = number(&state["remaining"][key])?;
-                if left > number(cap)? || key != &tier.to_string() {
-                    return Err(InvalidRequest);
-                }
-                if (level..=9).contains(&tier) && left >= number(&spec["price"])? {
-                    choices.push(json!({"resource":"slots","dc":dc,"level":tier,"remaining":left}))
-                }
-            }
-            Ok(choices)
-        }
+        "spell_slots" if level > 0 => funded_slots(source, state, spec),
         _ => Ok(vec![]),
     }
+}
+
+fn funded_slots(
+    source: &Value,
+    state: &Value,
+    spec: &Value,
+) -> Result<Vec<Value>, EvaluationError> {
+    let dc = &source["dc"];
+    let level = number(&spec["level"])?;
+    if number(&state["turn_spends"])? >= number(&spec["turn_limit"])? {
+        return Ok(vec![]);
+    }
+    let mut choices = vec![];
+    for (key, cap) in source["pools"].as_object().ok_or(InvalidRequest)? {
+        let tier = key.parse::<u64>().map_err(|_| InvalidRequest)?;
+        if !state["authorized_pools"]
+            .as_array()
+            .ok_or(InvalidRequest)?
+            .contains(&json!(key))
+        {
+            continue;
+        }
+        if tier < level {
+            continue;
+        }
+        let left = number(&state["remaining"][key])?;
+        if left > number(cap)? || key != &tier.to_string() {
+            return Err(InvalidRequest);
+        }
+        if (level..=9).contains(&tier) && left >= number(&spec["price"])? {
+            choices.push(json!({"resource":"slots","dc":dc,"level":tier,"remaining":left}))
+        }
+    }
+    Ok(choices)
 }
 
 pub fn construct(catalog: &str, lifecycle: &str, mut raw: Value) -> Result<Value, EvaluationError> {
@@ -429,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "cae97f92b314860622c93416ea564c70e376e056bc324f23b0b2cc4e42cf6733",
+                "3bfbe0bdbe19e091791c0dc9c2eaade3141aec1df771b3c779291451500429fd",
             ],
         )
         .map(Self)
@@ -448,6 +456,9 @@ impl SaveFactory {
             .find(|r| r["id"] == key)
             .ok_or(InvalidRequest)?;
         let step = &route["steps"][0];
+        if step["op"] == "restore_hp" {
+            return quote(step, input);
+        }
         if step["op"] != "save_damage" {
             return Err(InvalidRequest);
         }
@@ -456,6 +467,15 @@ impl SaveFactory {
 }
 
 fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
+    if spec["price"] != 0 && number(&input["dc"])? == 0 {
+        return Err(InvalidRequest);
+    }
+    quote(spec, input)
+}
+
+mod restoration;
+
+fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     let price = number(&spec["price"])?;
     let slot = &input["slot"];
     let (level, payment) = if price == 0 {
@@ -474,7 +494,7 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
             .ok_or(InvalidRequest)?
             .keys()
             .collect::<Vec<_>>());
-        let available = options(&src, &state, spec)?;
+        let available = funded_slots(&src, &state, spec)?;
         if available.is_empty() {
             return Ok(hold("slots"));
         }
@@ -493,6 +513,9 @@ fn save_quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
             json!({"slot":slot,"spent":price,"remaining":number(&chosen["remaining"])?-price}),
         )
     };
+    if spec["op"] == "restore_hp" {
+        return restoration::resolve(spec, input, level, payment);
+    }
     let (count, sides) = damage::pool(&spec["damage"], &level)?;
     Ok(
         json!({"status":"quoted","shape":spec["shape"],"extent":spec["extent"],"width":spec["width"],"radius":spec["radius"],"area_effect":spec["damage"]["area_effect"],"level":level,"payment":payment,"count":count,"sides":sides,"program":spec["program"]}),

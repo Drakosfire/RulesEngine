@@ -74,3 +74,21 @@ step. The host must compare those fields with its catalog before targeting
 or committing. A line uses extent for length and width for transverse size
 in feet. Area membership stays with the GM. Historical receipt display
 must not extend the worker allowlist.
+
+### Single creature recovery
+
+Revision 16 admits a restoration step inside the same factory. The grants
+adapter supplies the accepted ability score and current funded pools. The
+worker uses the modifier table once and applies existing slot growth and
+the timeline's HP cap. A quote needs no DC. Only a confirmed living
+recipient with positive HP below a known maximum can receive a roll.
+The roll ID binds program, slot, recipient, resources and caller context.
+A proposal reports restored and lost points and preserves temporary HP.
+Charge only after a locked replay. The host must hold competing modifiers,
+pending effects, extra recipients and unknown states. Choosing a direction,
+checking visibility, action availability and reach belong to the GM.
+
+Verified the released pair with all 18 supported spell/level combinations.
+With score 18 and all dice showing one, a target at 1/15 with 7 temporary
+HP finished at min(15, 5 + 2 × slot) and kept all 7 temporary HP.
+Changing the recipient after the question invalidated every replay.
