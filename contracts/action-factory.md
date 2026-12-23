@@ -48,3 +48,13 @@ history and conditions, with two 60 HP actors and opposite saves, the shared
 11 rolled for Acid Splash resolved to 0 and 11. Circle of Death transferred
 with 35 resolving to 17 and 35. Inflict Wounds rejected two recipients.
 A settled result still requires host authorization and atomic persistence.
+
+### H5 save quotes
+
+The worker admits factory.json against the reviewed production pin only.
+A save_quote uses a bound action, printed DC, actor level, eligible printed
+capacities, recorded balances, turn spends and optional chosen slot. The
+existing resource selector excludes unknown, exhausted and lower pools.
+The damage program determines dice and basis. A quote carries a proposed
+payment only. The host must recompute it against current locked facts,
+match the settled damage artifact and charge once in the encounter write.

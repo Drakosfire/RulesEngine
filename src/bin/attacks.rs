@@ -52,6 +52,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let factory = if PathBuf::from(&args[1]).join("factory.json").try_exists()? {
+            Some(
+                rulesengine::action_factory::SaveFactory::admit(&read("factory")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut output = io::stdout().lock();
         for line in io::stdin().lock().lines() {
             let line = line?;
@@ -61,6 +69,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get("save_quote") {
+                        return factory.as_ref()?.quote(input).ok();
+                    }
                     if v.get("save_damage").is_some() {
                         let trial = v.get_mut("save_damage")?.take();
                         let program = programs.get(trial["cast"]["action"].as_str()?)?;
