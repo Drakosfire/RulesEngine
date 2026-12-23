@@ -1,0 +1,181 @@
+"""Run python3 tests/condition_release.py WORKER RELEASE on the paired export."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def run(worker, folder):
+    def ask(v):
+        print(json.dumps(v), file=worker.stdin, flush=True)
+        return json.loads(worker.stdout.readline())
+
+    row = next(
+        r
+        for r in json.loads((folder / "saves.json").read_text())["rows"]
+        if r["name"] == "Color Spray"
+    )
+    grant = dict(
+        actor="source",
+        action=row["action"],
+        dc=15,
+        turn_spends=0,
+        caps={"1": 2, "2": 1},
+        remaining={"1": 1, "2": 1},
+    )
+    assert ask({"save_quote": grant})["decision"]["options"] == [1, 2]
+    assert ask({"save_quote": dict(grant, turn_spends=1)})["status"] == "hold"
+    targets = ["miss", "pass", "immune"]
+    actors = {
+        t: dict(
+            origin=t,
+            features=[],
+            features_complete=True,
+            defenses=[],
+            defenses_complete=True,
+            hp=20,
+            maximum=20,
+            temporary=0,
+            waiting=False,
+        )
+        for t in targets + ["source"]
+    }
+    base = dict(
+        schema="combat_actor_snapshot_v1",
+        world="world",
+        encounter="test",
+        revision=1,
+        record="1" * 64,
+        review="2" * 64,
+        ruleset="srd-5.2.1",
+        tick=10,
+        actors=actors,
+        effects={},
+    )
+    snap = dict(
+        schema="combat_interactions_v1",
+        base=base,
+        conditions={t: [] for t in actors},
+        spans={},
+    )
+    for level in [1, 2]:
+        cast = dict(
+            id="test",
+            grant=dict(grant, slot=level),
+            immune={t: t == "immune" for t in targets},
+        )
+        trial = dict(
+            snapshot=snap,
+            expected=digest(snap),
+            caster="source",
+            dc=15,
+            cast=cast,
+            targets=targets,
+            facts={
+                t: dict(scope="character", bonuses={"constitution": 2}) for t in targets
+            },
+            ledger=[],
+            histories={},
+            repeat_dc={},
+            answers={},
+        )
+        pending = ask({"save_condition": trial})
+        assert pending.get("settled") is False and pending["proposal"] is None, pending
+        for key, roll in pending["rolls"].items():
+            target = json.loads(key)[1]
+            trial["answers"][key] = dict(
+                request=roll["request"], d20=[13 if target == "pass" else 12], dice={}
+            )
+        result = ask({"save_condition": trial})
+        assert result.get("settled"), result
+        proposal = result["proposal"]
+        assert (
+            proposal["targets"] == ["miss"]
+            and proposal["condition"] == row["save"]["on_failure"]
+        )
+        assert proposal["payment"] == dict(slot=level, remaining=0, spent=1)
+        assert proposal["artifact"] == row["program"] and "allocation" not in proposal
+        for bad in [
+            dict(ledger=["test"]),
+            dict(targets=targets + ["miss"]),
+            dict(expected="bad"),
+            dict(cast=dict(cast, immune={})),
+            dict(cast=dict(cast, immune=dict(cast["immune"], miss=True))),
+        ]:
+            assert ask({"save_condition": dict(trial, **bad)})["status"] == "invalid"
+
+    def attack(target, active):
+        review = dict(
+            actor="source",
+            origin="source",
+            snapshot=digest(snap),
+            grant=dict(
+                action="spell_fire_bolt",
+                level=5,
+                class_level=5,
+                modifier=4,
+                proficiency=3,
+            ),
+            condition_sources=active,
+        )
+        state = dict(
+            schema="combat_attacks_v1",
+            interaction=snap,
+            review=review,
+            ac={t: 15 for t in actors},
+        )
+        data = dict(
+            snapshot=state,
+            expected=digest(state),
+            cast="attack",
+            ledger=[],
+            ordered=True,
+            eligible={
+                t: dict(advantage=False, disadvantage=False, scope="character")
+                for t in targets
+            },
+            answers=[],
+        )
+        pending = ask(data)
+        if pending.get("status") == "invalid":
+            return pending
+        data["answers"].append(dict(request=pending["request"], value=[target]))
+        return ask(data)["decision"]
+
+    program = [row["program"]]
+    for target, active, mode in [
+        ("miss", {"miss": program * 2}, "advantage"),
+        ("pass", {"miss": program}, "normal"),
+        ("pass", {"source": program}, "disadvantage"),
+        ("miss", {"source": program, "miss": program}, "normal"),
+        ("miss", {}, "normal"),
+    ]:
+        roll = attack(target, active)
+        assert (
+            roll["kind"] == "attack"
+            and roll["mode"] == mode
+            and roll["count"] == (1 if mode == "normal" else 2)
+        ), roll
+    assert attack("miss", {"miss": ["unreviewed"]})["status"] == "invalid"
+    print("Split saves, immunity, payment, stale replies and later attack modes passed")
+
+
+if __name__ == "__main__":
+    with subprocess.Popen(
+        [sys.argv[1], sys.argv[2], "--stdio"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as worker:
+        try:
+            run(worker, Path(sys.argv[2]))
+        finally:
+            worker.stdin.close()

@@ -175,6 +175,10 @@ fn history_check(input: &EventInput, snap: &Snapshot, programs: &[Program]) -> R
     }
     Ok(())
 }
+enum Payload<'a> {
+    Damage(&'a damage::Program),
+    Condition(&'a crate::action_factory::SaveFactory),
+}
 impl Compiled {
     pub fn evaluate(
         &self,
@@ -182,6 +186,30 @@ impl Compiled {
         sub: &Subscription,
         policy: &Policy,
         spell: &damage::Program,
+        programs: &[Program],
+        raw: Value,
+    ) -> Result<Value> {
+        self.resolve(life, sub, policy, Payload::Damage(spell), programs, raw)
+    }
+    pub fn condition(
+        &self,
+        life: &Life,
+        sub: &Subscription,
+        policy: &Policy,
+        factory: &crate::action_factory::SaveFactory,
+        raw: Value,
+    ) -> Result<Value> {
+        if factory.batch_pin()? != self.digest {
+            return Err(InvalidArtifact);
+        }
+        self.resolve(life, sub, policy, Payload::Condition(factory), &[], raw)
+    }
+    fn resolve(
+        &self,
+        life: &Life,
+        sub: &Subscription,
+        policy: &Policy,
+        payload: Payload<'_>,
         programs: &[Program],
         mut raw: Value,
     ) -> Result<Value> {
@@ -199,14 +227,46 @@ impl Compiled {
         {
             return Err(InvalidArtifact);
         }
-        let route = self
-            .routes
-            .as_array()
-            .ok_or(InvalidArtifact)?
-            .iter()
-            .find(|r| r["id"] == input.cast["action"])
-            .ok_or(InvalidRequest)?;
-        let step = &route["steps"][0];
+        let (spell, step) = match payload {
+            Payload::Damage(spell) => {
+                let route = self
+                    .routes
+                    .as_array()
+                    .ok_or(InvalidArtifact)?
+                    .iter()
+                    .find(|r| r["id"] == input.cast["action"])
+                    .ok_or(InvalidRequest)?;
+                let step = &route["steps"][0];
+                if step["damage"] != spell.digest || (step["scope"] == "one" && ids.len() != 1) {
+                    return Err(InvalidRequest);
+                }
+                (Some(spell), step.clone())
+            }
+            Payload::Condition(factory) => {
+                let grant = &input.cast["grant"];
+                let quote = factory.quote(grant)?;
+                let cast_id = input.cast["id"].as_str().ok_or(InvalidRequest)?;
+                let immunity = input.cast["immune"].as_object().ok_or(InvalidRequest)?;
+                if input.cast.as_object().is_none_or(|o| o.len() != 3)
+                    || cast_id.trim().is_empty()
+                    || cast_id.len() > 128
+                    || input.ledger.contains(cast_id)
+                    || quote.get("on_failure").is_none()
+                    || quote["status"] != "quoted"
+                    || grant["actor"] != input.caster
+                    || grant["dc"] != input.dc
+                    || immunity.len() != ids.len()
+                    || ids.iter().any(|id| {
+                        !input.cast["immune"][id].is_boolean()
+                            || input.facts.get(id).is_none_or(|r| r.observation.is_some())
+                    })
+                    || !input.repeat_dc.is_empty()
+                {
+                    return Err(InvalidRequest);
+                }
+                (None, quote)
+            }
+        };
         if hash(&input.snapshot) != input.expected
             || input.snapshot["schema"] != "combat_interactions_v1"
             || snap.schema != "combat_actor_snapshot_v1"
@@ -220,8 +280,6 @@ impl Compiled {
             || input.dc == 0
             || input.cast.get("saves").is_some()
             || input.cast.get("targets").is_some()
-            || step["damage"] != spell.digest
-            || (step["scope"] == "one" && ids.len() != 1)
         {
             return Err(InvalidRequest);
         }
@@ -237,12 +295,14 @@ impl Compiled {
         };
         let ability = step["ability"].as_str().ok_or(InvalidArtifact)?;
         let mut cast = input.cast;
-        cast["targets"] = json!(ids);
-        cast["saves"] = json!(ids
-            .iter()
-            .map(|id| json!({"target":id,"success":false}))
-            .collect::<Vec<_>>());
-        spell.resolve(decode(&cast)?, &mut input.ledger.clone())?;
+        if let Some(spell) = spell {
+            cast["targets"] = json!(ids);
+            cast["saves"] = json!(ids
+                .iter()
+                .map(|id| json!({"target":id,"success":false}))
+                .collect::<Vec<_>>());
+            spell.resolve(decode(&cast)?, &mut input.ledger.clone())?;
+        }
         let mut visible = input.snapshot["base"].clone();
         let mut saves = vec![];
         let mut chosen = Map::new();
@@ -305,7 +365,12 @@ impl Compiled {
                 Roll {
                     stage: &stage,
                     ability,
-                    base: spell.initial_bonus(input.facts[id].observation.as_ref())?,
+                    base: match spell {
+                        Some(program) => {
+                            program.initial_bonus(input.facts[id].observation.as_ref())?
+                        }
+                        None => 0,
+                    },
                     dc: input.dc,
                     context: &context,
                 },
@@ -320,6 +385,19 @@ impl Compiled {
         if saves.len() != ids.len() {
             return session.finish(None);
         }
+        let Some(spell) = spell else {
+            let applied = ids
+                .iter()
+                .zip(&saves)
+                .filter(|(id, r)| r["success"] == false && cast["immune"][*id] == false)
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            return session.finish(Some(
+                json!({"cast":cast["id"],"source":input.caster,"action":cast["grant"]["action"],
+                "payment":step["payment"],"artifact":step["program"],"condition":step["on_failure"],
+                "targets":applied,"saves":saves}),
+            ));
+        };
         cast["saves"] = json!(saves);
         let complete: damage::Cast = decode(&cast)?;
         let filtered: Snapshot = decode(&visible)?;

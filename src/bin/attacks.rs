@@ -77,6 +77,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(input) = v.get("save_quote") {
                         return factory.as_ref()?.quote(input).ok();
                     }
+                    if let Some(trial) = v.get_mut("save_condition") {
+                        return saves
+                            .as_ref()?
+                            .condition(&life, &sub, &policy, factory.as_ref()?, trial.take())
+                            .ok();
+                    }
                     if v.get("save_damage").is_some() {
                         let trial = v.get_mut("save_damage")?.take();
                         let program = programs.get(trial["cast"]["action"].as_str()?)?;
@@ -85,6 +91,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .evaluate(&life, &sub, &policy, program, &[], trial)
                             .ok()
                     } else {
+                        if v["snapshot"]["review"].get("condition_sources").is_some() {
+                            factory.as_ref()?.apply_attack_conditions(&mut v).ok()?;
+                        }
                         attacks.evaluate(&life, &sub, &policy, v).ok()
                     }
                 })
