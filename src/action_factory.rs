@@ -438,6 +438,7 @@ impl SaveFactory {
             &[
                 PINS[0],
                 "3bf1dcaad147f151557dd99143b4274b8fb81967f5e2082d261fc7e4a2f40461",
+                "281fa8fb9ce6319e6fa0775b77ccb0d826707642cfffccd71e7d559b83ab0801",
             ],
         )
         .map(Self)
@@ -466,6 +467,7 @@ impl SaveFactory {
         if step["op"] == "end_conditions"
             || step["op"] == "restore_hp"
             || step["op"] == "grant_temporary_hp"
+            || step["op"] == "timed_touch"
         {
             return quote(step, input);
         }
@@ -487,6 +489,7 @@ mod cleanse;
 mod condition;
 mod restoration;
 mod temporary;
+mod timed;
 
 fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     let price = number(&spec["price"])?;
@@ -526,6 +529,9 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
             json!({"slot":slot,"spent":price,"remaining":number(&chosen["remaining"])?-price}),
         )
     };
+    if spec["op"] == "timed_touch" {
+        return timed::resolve(spec, input, level, payment);
+    }
     if spec["op"] == "grant_temporary_hp" {
         return temporary::resolve(spec, input, level, payment);
     }
