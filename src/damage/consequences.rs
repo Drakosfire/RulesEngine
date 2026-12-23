@@ -1,4 +1,4 @@
-//! Trigger only from an adjudicated save or a settled cast. HP is not a trigger.
+//! Save and cast triggers are separate from a settled transition to death.
 use super::{Cast, EvaluationError, InvalidArtifact, Program, Save};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -42,7 +42,47 @@ fn emit(rules: &[Rule], saves: &[Save]) -> Result<Vec<Value>, EvaluationError> {
     }
     Ok(result)
 }
+#[derive(Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum DeathMarker {
+    FrozenStatue { until: Boundary },
+}
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Boundary {
+    Thawed,
+}
+
 impl Program {
+    // The multi-target evaluator holds every recipient starting at zero HP.
+    // Bind markers to this event only, after all life decisions settle.
+    pub(crate) fn death_markers(
+        &self,
+        cast: &Cast,
+        outcome: &Value,
+    ) -> Result<Option<Value>, EvaluationError> {
+        let Some(term) = &self.step.on_death else {
+            return Ok(None);
+        };
+        if outcome["settled"] != true {
+            return Err(InvalidArtifact);
+        }
+        let mut markers = serde_json::Map::new();
+        for id in &cast.targets {
+            let life = &outcome["life"][id];
+            if life["dead"].as_bool().ok_or(InvalidArtifact)? {
+                let allocation = &outcome["allocation"]["targets"][id];
+                if allocation["taken"].as_u64().ok_or(InvalidArtifact)? == 0
+                    || !allocation["dropped"].as_bool().ok_or(InvalidArtifact)?
+                {
+                    return Err(InvalidArtifact);
+                }
+                markers.insert(id.clone(), json!(term));
+            }
+        }
+        Ok(Some(Value::Object(markers)))
+    }
+
     pub(crate) fn consequences(&self, cast: &Cast) -> Result<Vec<Value>, EvaluationError> {
         emit(&self.step.consequences, &cast.saves)
     }

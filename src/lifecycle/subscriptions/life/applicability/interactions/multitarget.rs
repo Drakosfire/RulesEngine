@@ -617,6 +617,9 @@ impl Compiled {
         }
         let mut result = json!({"event":outcome,"ended":ended,"selection":chosen,"report":report});
         if outcome["settled"] == true {
+            if let Some(markers) = spell.death_markers(&complete, &outcome)? {
+                result["death_markers"] = markers;
+            }
             let effects = spell.consequences(&complete)?;
             if !effects.is_empty() {
                 result["consequences"] = Value::Array(effects);
