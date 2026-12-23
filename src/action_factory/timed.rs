@@ -18,6 +18,10 @@ struct Request {
     eligible: Vec<String>,
     targets: Vec<String>,
     confirmed: bool,
+    #[serde(default)]
+    willing: bool,
+    #[serde(default)]
+    consume_material: bool,
 }
 
 pub(super) fn resolve(
@@ -33,11 +37,28 @@ pub(super) fn resolve(
         || spec["concentration"] != false
         || spec["casting_time"] != "Action"
         || spec["range"] != "Touch"
-        || change["kind"] != "increase_speed"
         || change["expires"] != "elapsed"
+        || !(1..=2147483647).contains(&number(&change["remaining_cycles"])?)
+        || spec["seconds"] != 6 * number(&change["remaining_cycles"])?
+    {
+        return Err(InvalidArtifact);
+    }
+    let sense = change["kind"] == "grant_sense";
+    if sense {
+        if spec["requires_willing"] != true
+            || spec["base_targets"] != 1
+            || spec["extra_targets_per_slot"] != 0
+            || number(&change["feet"])? == 0
+            || !change["capabilities"].is_object()
+            || (!spec["material"].is_null()
+                && (spec["material"]["consumed"] != true
+                    || number(&spec["material"]["minimum_gp"])? == 0))
+        {
+            return Err(InvalidArtifact);
+        }
+    } else if change["kind"] != "increase_speed"
         || change["include_special"] != true
         || !(1..=100).contains(&number(&change["feet"])?)
-        || !(1..=2147483647).contains(&number(&change["remaining_cycles"])?)
         || spec["ranking"]["same_spell_combines"] != false
         || spec["ranking"]["distinct_spell_effects_add"] != true
         || spec["ranking"]["same_spell_priority"] != json!(["potency", "recency"])
@@ -58,7 +79,9 @@ pub(super) fn resolve(
         return Err(InvalidArtifact);
     }
     let eligible: BTreeSet<_> = q.eligible.iter().collect();
-    if q.revision == 0
+    if q.willing != (sense && q.confirmed)
+        || q.consume_material != (sense && q.confirmed && !spec["material"].is_null())
+        || q.revision == 0
         || q.turn_spends != 0
         || q.slot != level["slot"]
         || q.caps.is_empty()
@@ -81,11 +104,14 @@ pub(super) fn resolve(
         if !q.targets.is_empty() {
             return Err(InvalidRequest);
         }
-        return Ok(
-            json!({"status":"ask","program":program,"request":digest(input),
+        let mut ask = json!({"status":"ask","program":program,"request":digest(input),
             "decision":{"kind":"targets","timed":true,"count":count,"eligible":q.eligible,
-            "components":components,"casting_time":spec["casting_time"],"change":change,"seconds":spec["seconds"]}}),
-        );
+            "components":components,"casting_time":spec["casting_time"],"change":change,"seconds":spec["seconds"]}});
+        if sense {
+            ask["decision"]["requires_willing"] = json!(true);
+            ask["decision"]["material"] = spec["material"].clone();
+        }
+        return Ok(ask);
     }
     if q.targets.is_empty() {
         return Err(InvalidRequest);

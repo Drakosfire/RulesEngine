@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 def run(worker, folder):
-    (row,) = json.loads((folder / "saves.json").read_bytes())["timed"]
+    rows = json.loads((folder / "saves.json").read_bytes())["timed"]
+    row = rows[0]
     assert row["name"] == "Longstrider"
     pools = {str(i): 2 for i in range(1, 10)}
     people = [str(i) for i in range(10)]
@@ -76,6 +77,47 @@ def run(worker, folder):
             == "invalid"
         )
     print("45 paid subsets across nine levels and invalid inputs passed")
+
+    for grant in rows[1:]:
+        request["action"] = grant["action"]
+        expected = {
+            "Darkvision": (2, 150, 4800, False),
+            "True Seeing": (6, 120, 600, True),
+        }
+        level, feet, cycles, consume = expected[grant["name"]]
+        assert ask()["decision"]["options"] == list(range(level, 10))
+        for slot in range(level, 10):
+            d = ask(slot=slot)["decision"]
+            assert d["count"] == 1 and d["requires_willing"]
+            assert d["material"] == (
+                {"minimum_gp": 25, "consumed": True} if consume else None
+            )
+            ok = dict(
+                slot=slot,
+                targets=["1"],
+                confirmed=True,
+                willing=True,
+                consume_material=consume,
+            )
+            result = ask(**ok)
+            assert result["payment"] == dict(slot=slot, spent=1, remaining=1)
+            assert result["change"] == d["change"]
+            assert result["program"] == grant["program"]
+            assert (
+                result["change"]["feet"] == feet
+                and result["change"]["remaining_cycles"] == cycles
+            )
+            for wrong in [
+                dict(willing=False),
+                dict(consume_material=not consume),
+                dict(confirmed=False),
+                dict(targets=["0", "1"]),
+                dict(slot=level - 1),
+                dict(willing=1),
+                dict(change=d["change"]),
+            ]:
+                assert ask(**{**ok, **wrong})["status"] == "invalid"
+        print(grant["name"], "all levels and invalid confirmations passed")
 
 
 if __name__ == "__main__":
