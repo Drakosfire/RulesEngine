@@ -2,6 +2,8 @@
 pub mod attacks;
 mod delayed;
 pub mod multitarget;
+#[cfg(feature = "controls")]
+pub mod speed;
 use super::*;
 
 #[derive(Deserialize, Clone)]
