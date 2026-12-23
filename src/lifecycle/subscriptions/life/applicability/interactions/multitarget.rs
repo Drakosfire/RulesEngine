@@ -470,7 +470,11 @@ impl Compiled {
             let defenses = if complete.prevented(id, spell) {
                 vec![]
             } else {
-                rules.defenses(&filtered, id, row, spell.kind(), &mut report)?
+                let mut all = vec![];
+                for kind in spell.kinds() {
+                    all.extend(rules.defenses(&filtered, id, row, kind, &mut report)?);
+                }
+                all
             };
             states.push(json!({"target":id,"hp":hp,"maximum":max,"temporary":row.temporary,"defenses":defenses,"adjustments":[]}));
             actors.insert(id, json!({"scope":input.facts[id].scope}));

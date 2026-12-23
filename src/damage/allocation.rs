@@ -76,7 +76,18 @@ pub struct State {
     adjustments: Vec<Change>,
 }
 #[derive(Serialize)]
+struct Part {
+    incoming: u32,
+    adjusted: Option<u64>,
+    after_resistance: Option<u64>,
+    matched: BTreeSet<String>,
+    reason: &'static str,
+    taken: u64,
+}
+#[derive(Serialize)]
 pub struct Allocation {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    components: BTreeMap<String, Part>,
     pub(crate) before: State,
     damage_type: String,
     incoming: u64,
@@ -106,6 +117,10 @@ impl Policy {
         self.apply(s, kind, incoming, false)
     }
     fn apply(&self, s: State, kind: &str, incoming: u32, prevented: bool) -> Result<Allocation> {
+        let part = self.mitigate(&s, kind, incoming, prevented)?;
+        self.finish(s, kind, part, BTreeMap::new())
+    }
+    fn mitigate(&self, s: &State, kind: &str, incoming: u32, prevented: bool) -> Result<Part> {
         if !valid(&s.target) || !valid(kind) || s.maximum == 0 || s.hp > s.maximum {
             return Err(InvalidRequest);
         }
@@ -172,6 +187,61 @@ impl Policy {
                 "damage"
             }
         };
+        Ok(Part {
+            incoming,
+            adjusted,
+            after_resistance,
+            matched,
+            reason,
+            taken: value,
+        })
+    }
+    fn mixed(&self, s: State, kind: &str, amounts: &BTreeMap<String, u32>) -> Result<Allocation> {
+        // Untyped adjustments lack an owner. Applying them twice is unsafe.
+        if !s.adjustments.is_empty() {
+            return Err(InvalidRequest);
+        }
+        let mut parts = BTreeMap::new();
+        for (ty, n) in amounts {
+            parts.insert(ty.clone(), self.mitigate(&s, ty, *n, false)?);
+        }
+        let taken = parts.values().map(|p| p.taken).sum();
+        let reason = if taken > 0 {
+            "damage"
+        } else if parts.values().all(|p| p.reason == "immune") {
+            "immune"
+        } else {
+            "numeric_zero"
+        };
+        let aggregate = Part {
+            incoming: amounts.values().sum(),
+            adjusted: None,
+            after_resistance: None,
+            matched: parts
+                .values()
+                .flat_map(|p| p.matched.iter().cloned())
+                .collect(),
+            reason,
+            taken,
+        };
+        self.finish(s, kind, aggregate, parts)
+    }
+    fn finish(
+        &self,
+        s: State,
+        kind: &str,
+        part: Part,
+        components: BTreeMap<String, Part>,
+    ) -> Result<Allocation> {
+        let p = &self.ops;
+        let Part {
+            incoming,
+            adjusted,
+            after_resistance,
+            matched,
+            reason,
+            taken: value,
+        } = part;
         let absorbed = value.min(s.temporary.into());
         let left = value - absorbed;
         let lost = left.min(s.hp.into());
@@ -193,6 +263,7 @@ impl Policy {
             }
         }
         Ok(Allocation {
+            components,
             before: s,
             damage_type: kind.into(),
             incoming: incoming.into(),
@@ -237,7 +308,10 @@ impl Policy {
         for state in states {
             let id = state.target.clone();
             let amount = save.amounts.get(&id).ok_or(InvalidRequest)?;
-            let entry = self.apply(state, &save.damage_type, *amount, prevented.contains(&id))?;
+            let entry = match save.components.get(&id) {
+                Some(parts) => self.mixed(state, &save.damage_type, parts)?,
+                None => self.apply(state, &save.damage_type, *amount, prevented.contains(&id))?,
+            };
             if targets.insert(id, entry).is_some() {
                 return Err(InvalidRequest);
             }
@@ -299,6 +373,7 @@ mod tests {
             ruleset: "r".into(),
             digest: "s".into(),
             step: Step {
+                mixed: None,
                 selection: None,
                 on_death: None,
                 consequences: vec![],

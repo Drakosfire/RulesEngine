@@ -437,7 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
-                "79c9d3fa5fd5049257e15b4558c80387179aa92dad4b370fbe6873918bfff7f9",
+                "993141880b66ed9b26b35ee7f7172a5dc05a28373ddfcb0820affd4ea4ce15ce",
             ],
         )
         .map(Self)
@@ -536,6 +536,7 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
     for key in [
         "on_death",
         "type_save",
+        "mixed",
         "object_damage",
         "alternative",
         "visible",

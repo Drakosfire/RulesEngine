@@ -322,8 +322,11 @@ impl Applicability {
             let defenses = if cast.prevented(id, spell) {
                 vec![]
             } else {
-                self.plan
-                    .defenses(&snap, id, row, spell.kind(), &mut report)?
+                let mut all = vec![];
+                for kind in spell.kinds() {
+                    all.extend(self.plan.defenses(&snap, id, row, kind, &mut report)?);
+                }
+                all
             };
             states.push(
                 serde_json::from_value(json!({"target":id,"hp":hp,"maximum":maximum,
