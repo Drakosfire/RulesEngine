@@ -74,3 +74,8 @@ required-features = ["controls"]
 name = "speed-probe"
 path = "src/bin/speed_probe.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "composition-probe"
+path = "src/bin/composition_probe.rs"
+required-features = ["controls"]

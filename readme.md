@@ -205,3 +205,25 @@ approved cantrip cohort and may explicitly classify a maintained effect
 as contributing no modifiers with `reviewed:maintenance-only` and empty
 targets. Preserve its actual identity and source for concentration loss.
 Never use that ruling as a default for unknown effects.
+
+### Offline H4 composition probe
+
+Only available under the controls feature. Build with
+`cargo build --features controls --bin composition-probe`. RulesIngestion
+scripts/composition_study.py owns admission and replay. Its driver supplies
+an independent SHA-256 of the canonical program map and a trusted directory
+of pinned allocation, life and subscription artifacts. This is a research
+probe for trusted compiler output, never an endpoint for untrusted rules.
+The digest checks transport integrity, not production authorization.
+
+Review src/lifecycle/subscriptions/life/composition.rs in order of funding,
+range and stabilization, active grant and interception events, then ordered
+attack and save proposals. The probe reuses existing reaction eligibility,
+slot options, natural face resolution, mitigation and life transitions.
+The snapshot supplies adjudicated eligibility, components, legal recipients,
+effective AC, modified save totals and qualified event order. Damage returns
+allocation and life results for downstream consumers. Intercepts propose
+replacements to the host before commit. The host owns event consumption,
+other subscriptions and persistence. No scheduler, automatic geometry,
+production admission or write authority. Unknown ordering must hold.
+Run `cargo test --features controls` and the five cross-repo control cases.

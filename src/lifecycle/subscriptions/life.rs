@@ -1,6 +1,8 @@
 //! Independent actor state. The zero-HP grant must outlive the spell it ends.
 pub mod applicability;
 use super::*;
+#[cfg(feature = "controls")]
+pub mod composition;
 mod timeline;
 
 pub(crate) fn restored_hp(current: u32, maximum: u32, amount: u32) -> u32 {

@@ -101,8 +101,16 @@ struct Query {
 
 pub fn eligible(artifact: &str, raw: Value) -> Result<Value, EvaluationError> {
     let rule = parsed_and_verified(artifact, &[PIN])?;
+    evaluate_window(&rule.body["decision"]["routes"], &rule.artifact_digest, raw)
+}
+
+pub(crate) fn evaluate_window(
+    routes: &Value,
+    pin: &str,
+    raw: Value,
+) -> Result<Value, EvaluationError> {
     let event_digest = digest(&raw["event"]);
-    let context = digest(&json!([rule.artifact_digest, raw]));
+    let context = digest(&json!([pin, raw]));
     let Query {
         snapshot: s,
         event: e,
@@ -113,7 +121,7 @@ pub fn eligible(artifact: &str, raw: Value) -> Result<Value, EvaluationError> {
         return Ok(hold("reaction unavailable"));
     }
     let action = text(&grant["action"])?;
-    let route = rule.body["decision"]["routes"]
+    let route = routes
         .as_array()
         .ok_or(InvalidArtifact)?
         .iter()
