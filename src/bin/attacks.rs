@@ -100,6 +100,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .settle(&life, &sub, &policy, program, trial.take())
                             .ok();
                     }
+                    if let Some(input) = v.get("derived_ac") {
+                        return factory.as_ref()?.armor(input).ok();
+                    }
                     if let Some(input) = v.get("sight") {
                         return factory.as_ref()?.sight(input).ok();
                     }
