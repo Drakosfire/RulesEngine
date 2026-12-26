@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-const PIN: &str = "93c1c9101106f07fba266902aab931b07d11223ef70b5ee460a9d8007a976d83";
+const PIN: &str = "f07efc462748920d62b90423b5d5f9878ef39b653ef6cc3c29266f48d34fb5bf";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +16,18 @@ struct Occurrence {
     ability: String,
     level: u8,
     classes: BTreeMap<String, u8>,
+    origin: Option<Origin>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Origin {
+    species: String,
+    scores: BTreeMap<String, i32>,
+    proficiency: i32,
+    attack: i32,
+    selected: Option<String>,
+    sibling_actions: Vec<String>,
 }
 
 pub struct Permissions(BTreeMap<String, Vec<Value>>);
@@ -58,6 +70,57 @@ impl Permissions {
         };
         if !(1..=20).contains(&facts.level) || facts.classes.len() != 1 || *rank != facts.level {
             return hold("class levels");
+        }
+        if let Some(origin) = facts.origin {
+            let mut matched = options
+                .iter()
+                .filter(|g| g["source"] == facts.source && g["species"] == origin.species);
+            let Some(grant) = matched.next() else {
+                return hold("origin");
+            };
+            if matched.next().is_some()
+                || origin.sibling_actions.iter().any(|id| {
+                    self.0.get(id).is_some_and(|rows| {
+                        rows.iter().any(|row| {
+                            row["provider"] == grant["provider"] && row["species"] == origin.species
+                        })
+                    })
+                })
+            {
+                return hold("competing origin");
+            }
+            if !(2..=6).contains(&origin.proficiency) || !(-10..=30).contains(&origin.attack) {
+                return hold("attack");
+            }
+            let mut choices = vec![];
+            for ability in grant["abilities"].as_array()? {
+                let key = ability.as_str()?.get(..3)?.to_ascii_lowercase();
+                let Some(score) = origin.scores.get(&key) else {
+                    return hold("score");
+                };
+                if !(1..=30).contains(score) {
+                    return hold("score");
+                }
+                if (score - 10).div_euclid(2) + origin.proficiency == origin.attack {
+                    choices.push(ability);
+                }
+            }
+            if choices.is_empty() {
+                return hold("ability");
+            }
+            let ability = match origin.selected {
+                Some(a) => *choices.iter().find(|v| ***v == a)?,
+                None if choices.len() == 1 => choices[0],
+                None => {
+                    return Some(
+                        json!({"status":"choice","abilities":choices,"origin":grant["choice"]}),
+                    )
+                }
+            };
+            let mut bound = grant.clone();
+            bound["ability"] = ability.clone();
+            bound["caster"] = json!(facts.caster);
+            return Some(json!({"status":"qualified","grant":bound,"class_level":rank}));
         }
         let mut matches = options
             .iter()
@@ -109,5 +172,20 @@ mod tests {
         options.push(options[0].clone());
         assert_eq!(p.check(q).unwrap()["reason"], "ambiguous source");
         assert!(Permissions::admit("{}", "", "").is_none());
+    }
+
+    #[test]
+    fn origin_uses_printed_attack_not_class_header() {
+        let (mut p, mut q) = sample();
+        p.0.get_mut("a").unwrap().push(json!({"species":"test","choice":"Blue","source":"Other","provider":"origin","abilities":["Wisdom","Charisma"]}));
+        q["source"] = json!("Other");
+        q["origin"] = json!({"species":"test","attack":5,"proficiency":3,"scores":{"wis":14,"cha":8},"sibling_actions":[]});
+        assert_eq!(p.check(q.clone()).unwrap()["grant"]["ability"], "Wisdom");
+        q["origin"]["scores"]["cha"] = json!(15);
+        assert_eq!(p.check(q.clone()).unwrap()["status"], "choice");
+        q["origin"]["selected"] = json!("Charisma");
+        assert_eq!(p.check(q.clone()).unwrap()["grant"]["ability"], "Charisma");
+        q["origin"]["sibling_actions"] = json!(["a"]);
+        assert_eq!(p.check(q).unwrap()["status"], "hold");
     }
 }
