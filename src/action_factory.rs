@@ -440,6 +440,7 @@ impl SaveFactory {
                 "3bf1dcaad147f151557dd99143b4274b8fb81967f5e2082d261fc7e4a2f40461",
                 "281fa8fb9ce6319e6fa0775b77ccb0d826707642cfffccd71e7d559b83ab0801",
                 "0b8387a4c0065b41614b81c4cbe00ece834aad74473a055d2527c5a9c52874c1",
+                "2ffde6be8a993f510c8c571ebd94f684ce39ffcc9178f9db7290e44df876c655",
             ],
         )
         .map(Self)
@@ -469,6 +470,7 @@ impl SaveFactory {
             || step["op"] == "restore_hp"
             || step["op"] == "grant_temporary_hp"
             || step["op"] == "timed_touch"
+            || step["op"] == "grant_roll_die"
         {
             return quote(step, input);
         }
@@ -531,6 +533,14 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
             json!({"slot":slot,"spent":price,"remaining":number(&chosen["remaining"])?-price}),
         )
     };
+    if spec["op"] == "grant_roll_die" {
+        let count = number(&spec["base_targets"])?
+            + (number(slot)? - number(&spec["level"])?) * number(&spec["extra_targets_per_slot"])?;
+        if !(1..=11).contains(&count) {
+            return Err(InvalidRequest);
+        }
+        return Ok(json!({"status":"funded","terms":spec,"count":count,"payment":payment}));
+    }
     if spec["op"] == "timed_touch" {
         return timed::resolve(spec, input, level, payment);
     }

@@ -103,6 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(input) = v.get("sight") {
                         return factory.as_ref()?.sight(input).ok();
                     }
+                    if let Some(input) = v.get("roll_cast") {
+                        return attacks.roll_cast(factory.as_ref()?, input.clone()).ok();
+                    }
                     if let Some(input) = v.get("save_quote") {
                         return factory.as_ref()?.quote(input).ok();
                     }
