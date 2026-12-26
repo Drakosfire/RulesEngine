@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-const PIN: &str = "f07efc462748920d62b90423b5d5f9878ef39b653ef6cc3c29266f48d34fb5bf";
+const PIN: &str = "268306a9986965d75452bc730059580685cf36e143da43d4aba2eb2c75e26e62";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +17,14 @@ struct Occurrence {
     level: u8,
     classes: BTreeMap<String, u8>,
     origin: Option<Origin>,
+    progression: Option<Progression>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Progression {
+    proficiency: u8,
+    slots: BTreeMap<String, u8>,
 }
 
 #[derive(Deserialize)]
@@ -30,7 +38,7 @@ struct Origin {
     sibling_actions: Vec<String>,
 }
 
-pub struct Permissions(BTreeMap<String, Vec<Value>>);
+pub struct Permissions(BTreeMap<String, Vec<Value>>, Value);
 
 impl Permissions {
     pub fn admit(raw: &str, attacks: &str, saves: &str) -> Option<Self> {
@@ -56,7 +64,7 @@ impl Permissions {
                 }
             }
         }
-        Some(Self(actions))
+        Some(Self(actions, data["mixed"].clone()))
     }
 
     pub fn check(&self, input: Value) -> Option<Value> {
@@ -68,7 +76,28 @@ impl Permissions {
         let Some(rank) = facts.classes.get(&facts.caster) else {
             return hold("class");
         };
-        if !(1..=20).contains(&facts.level) || facts.classes.len() != 1 || *rank != facts.level {
+        if !(1..=20).contains(&facts.level)
+            || *rank == 0
+            || facts.classes.values().map(|&n| u32::from(n)).sum::<u32>() != u32::from(facts.level)
+        {
+            return hold("class levels");
+        }
+        if let Some(progress) = facts.progression {
+            let rule = &self.1;
+            let other = rule["other"].as_str()?;
+            let Some(second) = facts.classes.get(other) else {
+                return hold("class combination");
+            };
+            if facts.classes.len() != 2
+                || rule["caster"] != facts.caster
+                || facts.origin.is_some()
+                || !rule["ranks"].as_array()?.contains(&json!(second))
+                || rule["proficiency"][facts.level.to_string()] != progress.proficiency
+                || rule["slots"][rank.to_string()] != json!(progress.slots)
+            {
+                return hold("slot progression");
+            }
+        } else if facts.classes.len() != 1 {
             return hold("class levels");
         }
         if let Some(origin) = facts.origin {
@@ -148,7 +177,7 @@ mod tests {
     fn sample() -> (Permissions, Value) {
         let option = json!({"caster":"opaque","source":"Test","ability":"Charisma"});
         (
-            Permissions(BTreeMap::from([("a".into(), vec![option])])),
+            Permissions(BTreeMap::from([("a".into(), vec![option])]), Value::Null),
             json!({"action":"a","source":"Test","caster":"opaque","ability":"CHA","classes":{"opaque":6},"level":6}),
         )
     }
@@ -187,5 +216,30 @@ mod tests {
         assert_eq!(p.check(q.clone()).unwrap()["grant"]["ability"], "Charisma");
         q["origin"]["sibling_actions"] = json!(["a"]);
         assert_eq!(p.check(q).unwrap()["status"], "hold");
+    }
+
+    #[test]
+    fn mixed_rank_uses_two_bases() {
+        let (mut p, mut q) = sample();
+        p.1 = json!({"caster":"opaque","other":"extra","ranks":[1,2],"slots":{"4":{"1":4,"2":3}},"proficiency":{"6":3}});
+        q["classes"] = json!({"extra":2,"opaque":4});
+        q["progression"] = json!({"proficiency":3,"slots":{"1":4,"2":3}});
+        assert_eq!(p.check(q.clone()).unwrap()["class_level"], 4);
+        for (key, value) in [
+            ("level", json!(5)),
+            ("classes", json!({"other":2,"opaque":4})),
+            (
+                "progression",
+                json!({"proficiency":2,"slots":{"1":4,"2":3}}),
+            ),
+            (
+                "progression",
+                json!({"proficiency":3,"slots":{"1":4,"2":3,"3":3}}),
+            ),
+        ] {
+            let mut bad = q.clone();
+            bad[key] = value;
+            assert_eq!(p.check(bad).unwrap()["status"], "hold");
+        }
     }
 }
