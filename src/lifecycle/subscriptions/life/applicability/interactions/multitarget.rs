@@ -219,7 +219,10 @@ fn history_check(input: &EventInput, snap: &Snapshot, programs: &[Program]) -> R
     Ok(())
 }
 enum Payload<'a> {
-    Damage(&'a damage::Program),
+    Damage(
+        &'a damage::Program,
+        Option<&'a crate::action_factory::SaveFactory>,
+    ),
     Condition(&'a crate::action_factory::SaveFactory),
 }
 impl Compiled {
@@ -232,7 +235,35 @@ impl Compiled {
         programs: &[Program],
         raw: Value,
     ) -> Result<Value> {
-        self.resolve(life, sub, policy, Payload::Damage(spell), programs, raw)
+        self.resolve(
+            life,
+            sub,
+            policy,
+            Payload::Damage(spell, None),
+            programs,
+            raw,
+        )
+    }
+    pub fn funded_damage(
+        &self,
+        life: &Life,
+        sub: &Subscription,
+        policy: &Policy,
+        spell: &damage::Program,
+        factory: &crate::action_factory::SaveFactory,
+        raw: Value,
+    ) -> Result<Value> {
+        if factory.batch_pin()? != self.digest {
+            return Err(InvalidArtifact);
+        }
+        self.resolve(
+            life,
+            sub,
+            policy,
+            Payload::Damage(spell, Some(factory)),
+            &[],
+            raw,
+        )
     }
     pub fn condition(
         &self,
@@ -259,7 +290,7 @@ impl Compiled {
         let mut input: EventInput = decode(&raw)?;
         // Only secondary selection gives the first recipient a distinct role.
         let anchor = match &payload {
-            Payload::Damage(p) if p.selected() => input.targets.first().cloned(),
+            Payload::Damage(p, _) if p.selected() => input.targets.first().cloned(),
             _ => None,
         };
         input.targets.sort();
@@ -275,8 +306,12 @@ impl Compiled {
         {
             return Err(InvalidArtifact);
         }
+        let factory = match &payload {
+            Payload::Damage(_, f) => *f,
+            Payload::Condition(f) => Some(*f),
+        };
         let (spell, step) = match payload {
-            Payload::Damage(spell) => {
+            Payload::Damage(spell, _) => {
                 let route = self
                     .routes
                     .as_array()
@@ -410,6 +445,30 @@ impl Compiled {
         }
         for id in ids {
             let stage = json!(["initial", id]).to_string();
+            let mut exception = initial_modifier(&step, &input.facts[id])?;
+            if let Some(programs) = input.snapshot["recipient_grants"].get(id) {
+                for program in programs.as_array().ok_or(InvalidRequest)? {
+                    let term = factory.ok_or(InvalidRequest)?.recipient_term(program)?;
+                    if term["on_failure"]["automatic_save_failure"]
+                        .as_array()
+                        .ok_or(InvalidArtifact)?
+                        .iter()
+                        .any(|s| {
+                            s.as_str()
+                                .is_some_and(|name| name.eq_ignore_ascii_case(ability))
+                        })
+                    {
+                        exception = Some(Contribution {
+                            source: decode(program)?,
+                            kind: "condition".into(),
+                            rule: decode(&term["on_failure"]["name"])?,
+                            abilities: vec![],
+                            op: "fail".into(),
+                            value: 0,
+                        });
+                    }
+                }
+            }
             if let Some(answer) = session.ask(
                 plan,
                 id,
@@ -430,7 +489,7 @@ impl Compiled {
                 &chosen[id],
                 &snap,
                 &conditions[id],
-                initial_modifier(&step, &input.facts[id])?.as_ref(),
+                exception.as_ref(),
             )? {
                 saves.push(json!({"target":id,"success":answer["success"]}));
             }

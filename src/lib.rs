@@ -53,7 +53,15 @@ fn parsed_and_verified(text: &str, pins: &[&str]) -> Result<ValidatedRule, Evalu
     let units = value["evidence"]["units"]
         .as_object()
         .ok_or(InvalidArtifact)?;
-    if routes.is_empty() || routes.len() > 32 || units.is_empty() {
+    if routes.is_empty()
+        || routes.len()
+            > (if supplied == include_str!("recipient.pin").trim() {
+                34
+            } else {
+                32
+            })
+        || units.is_empty()
+    {
         return Err(InvalidArtifact);
     }
     for route in routes {

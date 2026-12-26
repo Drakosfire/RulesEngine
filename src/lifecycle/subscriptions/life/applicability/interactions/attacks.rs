@@ -423,7 +423,17 @@ impl Attacks {
             if roll.get("status").is_some() {
                 return Ok(roll);
             }
-            let (hit, critical) = resolve_face(spec, &mut roll)?;
+            let (hit, mut critical) = resolve_face(spec, &mut roll)?;
+            if hit {
+                if let Some(programs) = review["recipient_grants"].get(id) {
+                    let distance: u32 = decode(&review["distance_ft"][id])?;
+                    for program in programs.as_array().ok_or(InvalidRequest)? {
+                        let term = factory.ok_or(InvalidRequest)?.recipient_term(program)?;
+                        critical |=
+                            distance <= decode::<u32>(&term["on_failure"]["critical_distance_ft"])?;
+                    }
+                }
+            }
             let source = json!([input.cast, i]).to_string();
             let mut event =
                 json!({"source":source,"target":id,"roll":roll,"hit":hit,"critical":critical});

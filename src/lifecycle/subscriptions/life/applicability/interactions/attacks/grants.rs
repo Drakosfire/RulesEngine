@@ -6,6 +6,9 @@ use crate::action_factory::SaveFactory;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SaveFacts {
+    #[serde(default)]
+    immune: bool,
+    creature_type: Option<String>,
     modifier: i32,
     advantage: bool,
     disadvantage: bool,
@@ -14,12 +17,34 @@ struct SaveFacts {
 
 impl Attacks {
     pub fn roll_cast(&self, factory: &SaveFactory, mut input: Value) -> Result<Value> {
-        let quote = factory.quote(&input)?;
+        let retry = input.get("boundary").is_some();
+        let quote = if retry {
+            let term = factory.recipient_term(&input["program"])?;
+            let tick = &input["boundary"];
+            if tick["event"] != "turn_end"
+                || tick["decision"].as_str().is_none_or(str::is_empty)
+                || input["targets"] != json!([tick["recipient"]])
+                || input["slot"] != Value::Null
+            {
+                return Err(InvalidRequest);
+            }
+            json!({"terms":term,"count":1})
+        } else {
+            factory.quote(&input)?
+        };
         if quote["status"] == "ask" || quote["status"] == "hold" {
             return Ok(quote);
         }
         let term = &quote["terms"];
-        if term["op"] != "grant_roll_die"
+        let recurring = term["op"] == "recurring_save";
+        if recurring {
+            if factory.recipient_term(&term["program"])? != term
+                || term["concentration"] != true
+                || term["save"].as_str().is_none()
+            {
+                return Err(InvalidArtifact);
+            }
+        } else if term["op"] != "grant_roll_die"
             || term["concentration"] != true
             || term["rolls"] != json!(["attack_roll", "saving_throw"])
             || !self.engine.plan.contributions.iter().any(|c| {
@@ -67,6 +92,16 @@ impl Attacks {
         for target in &targets {
             if saves {
                 let f = facts.get(target).ok_or(InvalidRequest)?;
+                if recurring && !retry {
+                    if term["creature_type"] != json!(f.creature_type) {
+                        return Err(InvalidRequest);
+                    }
+                    if f.immune {
+                        continue;
+                    }
+                } else if f.immune || f.creature_type.is_some() {
+                    return Err(InvalidRequest);
+                }
                 let selected = select(&f.effects, None)?;
                 if !selected.unresolved.is_empty() {
                     return Ok(json!({"status":"hold","reason":"overlap"}));
@@ -139,6 +174,14 @@ impl Attacks {
         }
         if session.answers.next().is_some() {
             return Err(InvalidRequest);
+        }
+        if retry {
+            if targets.len() != 1 || rolls.len() != 1 {
+                return Err(InvalidRequest);
+            }
+            return Ok(
+                json!({"status":"resolved","boundary":input["boundary"],"outcome":if recipients.is_empty(){"release_recipient"}else{"retain"},"roll":rolls[0],"program":term["program"]}),
+            );
         }
         Ok(
             json!({"status":"proposal","receipt":session.context,"program":term["program"],"rounds":term["rounds"],"payment":quote["payment"],"recipients":recipients,"rolls":rolls}),
