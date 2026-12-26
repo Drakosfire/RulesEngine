@@ -396,6 +396,20 @@ impl Attacks {
             let Some(ac) = input.snapshot["ac"][id].as_u64() else {
                 return Ok(hold("AC"));
             };
+            let ac = if let Some(items) = review["armor_grants"].get(id) {
+                let active: Vec<_> = items
+                    .as_array()
+                    .ok_or(InvalidRequest)?
+                    .iter()
+                    .filter(|g| !ended.contains(g["id"].as_str().unwrap_or("")))
+                    .collect();
+                let projection = factory
+                    .ok_or(InvalidRequest)?
+                    .armor(&json!({"recorded":ac,"grants":active}))?;
+                projection["effective"].as_u64().ok_or(InvalidRequest)?
+            } else {
+                ac
+            };
             let (Some(hp), Some(_)) = (row.hp, row.maximum) else {
                 return Ok(hold("hp"));
             };

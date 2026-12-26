@@ -37,7 +37,15 @@ impl Attacks {
         }
         let term = &quote["terms"];
         let recurring = term["op"] == "recurring_save";
-        if recurring {
+        if term["op"] == "derived_ac" {
+            if term["casting_time"] != "Bonus Action"
+                || quote["count"] != 1
+                || term["save"] != Value::Null
+                || (input["confirmed"] == true && term["requires_willing"] != input["willing"])
+            {
+                return Err(InvalidRequest);
+            }
+        } else if recurring {
             if factory.recipient_term(&term["program"])? != term
                 || term["concentration"] != true
                 || term["save"].as_str().is_none()
