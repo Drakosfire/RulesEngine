@@ -545,7 +545,7 @@ impl Attacks {
     }
 }
 
-fn resolve_face(spec: &Value, roll: &mut Value) -> Result<(bool, bool)> {
+pub(crate) fn resolve_face(spec: &Value, roll: &mut Value) -> Result<(bool, bool)> {
     let face: u32 = decode(&roll["face"])?;
     let natural = spec["natural"]
         .as_array()

@@ -111,7 +111,7 @@ fn options(source: &Value, state: &Value, spec: &Value) -> Result<Vec<Value>, Ev
     }
 }
 
-fn funded_slots(
+pub(crate) fn funded_slots(
     source: &Value,
     state: &Value,
     spec: &Value,
