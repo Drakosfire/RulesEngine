@@ -1,5 +1,6 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
+mod grant;
 use super::*;
 use crate::action_factory::{funded_slots, reaction::evaluate_window};
 use applicability::interactions::attacks::resolve_face;
@@ -217,16 +218,7 @@ fn maintained(p: &Value, q: &Value) -> Result<Value> {
         if active {
             sources.insert(source.into());
         }
-        let grant = &p["steps"][0];
-        let mut benefits = Value::Null;
-        if !sources.is_empty() && grant["op"] == "grant" && who == target {
-            let unseen = !e["sees"].as_bool().ok_or(InvalidRequest)?;
-            benefits = json!({"initiative":grant["initiative"],"concealed":grant["conceal_equipment"],
-                "untargetable_by_sight":unseen && grant["prevents"]=="requires_sight",
-                "outgoing":if unseen{grant["outgoing"].clone()}else{Value::Null},
-                "incoming":if unseen{grant["incoming"].clone()}else{Value::Null}});
-        }
-        trace.push(json!({"active":active,"id":e["id"],"sources":sources,"replacement":change,"benefits":benefits}));
+        trace.push(json!({"active":active,"id":e["id"],"sources":sources,"replacement":change,"benefits":Value::Null}));
     }
     Ok(
         json!({"source":source,"recipient":target,"until":expiry,"active":active,"trace":trace,"concentration":p["concentration"]}),
@@ -381,7 +373,9 @@ fn execute(
             Some(true) => check(q["context"] == price["context"])?,
         }
     }
-    let result = if p["duration"].is_object() {
+    let result = if p["steps"][0]["op"] == "grant" {
+        grant::resolve(p, q)?
+    } else if p["duration"].is_object() {
         maintained(p, q)?
     } else {
         instantaneous(life, policy, p, q)?
