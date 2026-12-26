@@ -1,4 +1,6 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
+#[path = "attacks/permissions.rs"]
+mod permissions;
 use rulesengine::{
     damage::allocation,
     lifecycle::subscriptions::{
@@ -24,6 +26,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        let permissions = if PathBuf::from(&args[1])
+            .join("permissions.json")
+            .try_exists()?
+        {
+            Some(
+                permissions::Permissions::admit(
+                    &read("permissions")?,
+                    &read("catalog")?,
+                    &read("saves")?,
+                )
+                .ok_or("permissions bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         // Only names from the admitted composition artifact may select files.
         // Attack-only releases remain compatible with this worker.
         let factory = if PathBuf::from(&args[1]).join("factory.json").try_exists()? {
@@ -74,6 +91,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("permission") {
+                        return permissions.as_ref()?.check(input.take());
+                    }
                     if let Some(trial) = v.get_mut("settle_damage") {
                         let program = programs.get(trial["due"]["action"].as_str()?);
                         return attacks
