@@ -1,6 +1,7 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
 mod grant;
+mod save_grant;
 use super::*;
 use crate::action_factory::{funded_slots, reaction::evaluate_window};
 use applicability::interactions::attacks::resolve_face;
@@ -108,6 +109,27 @@ fn payment(pin: &str, id: &str, p: &Value, q: &Value) -> Result<Value> {
         price["remaining"] = json!(num(&ch["remaining"])? - 1);
     }
     Ok(price)
+}
+
+fn capacity(p: &Value, q: &Value) -> Result<u32> {
+    let mut limit = 1;
+    if let Some(scale) = p.get("capacity") {
+        let extra = num(&q["slot"])?
+            .checked_sub(num(&scale["base_slot"])?)
+            .ok_or(InvalidRequest)?;
+        let base = num(&scale["base_targets"])?;
+        limit = extra
+            .checked_mul(num(&scale["extra_targets_per_slot"])?)
+            .and_then(|x| x.checked_add(base))
+            .ok_or(InvalidArtifact)?;
+    }
+
+    Ok(limit)
+}
+
+fn saved(ability: &Value, expected: &Value, total: i64, dc: u32) -> Result<bool> {
+    check(ability == expected)?;
+    Ok(total >= i64::from(dc))
 }
 
 fn range(p: &Value, q: &Value) -> Result<()> {
@@ -303,9 +325,11 @@ fn instantaneous(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Result<V
                 check(q["saves"].as_object().ok_or(InvalidRequest)?.len() == targets.len())?;
                 for who in targets {
                     let result = &q["saves"][who];
-                    check(result["ability"] == s["ability"])?;
                     let total: i32 = unpack(&result["total"])?;
-                    saves.insert(who, total as i64 >= dc as i64);
+                    saves.insert(
+                        who,
+                        saved(&result["ability"], &s["ability"], total.into(), dc)?,
+                    );
                 }
                 trace.push(json!({"success":saves}));
             }
@@ -364,7 +388,10 @@ fn execute(
 ) -> Result<Value> {
     key(&q["caster"])?;
     key(&q["target"])?;
-    range(p, q)?;
+    let save_grant = p["steps"][0]["op"] == "save_grant";
+    if !save_grant {
+        range(p, q)?;
+    }
     let price = payment(pin, id, p, q)?;
     if price.get("event").is_some() {
         match q["accept"].as_bool() {
@@ -373,7 +400,9 @@ fn execute(
             Some(true) => check(q["context"] == price["context"])?,
         }
     }
-    let result = if p["steps"][0]["op"] == "grant" {
+    let result = if save_grant {
+        save_grant::resolve(p, q)?
+    } else if p["steps"][0]["op"] == "grant" {
         grant::resolve(p, q)?
     } else if p["duration"].is_object() {
         maintained(p, q)?
