@@ -6,17 +6,7 @@ fn recipients<'a>(p: &Value, q: &'a Value) -> Result<BTreeMap<&'a str, Set<Strin
     let primary = key(&q["target"])?;
     let mut recipients: BTreeMap<&str, Set<String>> = BTreeMap::new();
     if let Some(selected) = q.get("selected") {
-        let mut limit = 1;
-        if let Some(scale) = p.get("capacity") {
-            let extra = num(&q["slot"])?
-                .checked_sub(num(&scale["base_slot"])?)
-                .ok_or(InvalidRequest)?;
-            let base = num(&scale["base_targets"])?;
-            limit = extra
-                .checked_mul(num(&scale["extra_targets_per_slot"])?)
-                .and_then(|x| x.checked_add(base))
-                .ok_or(InvalidArtifact)?;
-        }
+        let limit = capacity(p, q)?;
         let rows = list(selected)?;
         check(!rows.is_empty() && rows.len() <= limit as usize && q["independent"] == json!([]))?;
         for row in rows {
