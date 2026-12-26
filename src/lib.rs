@@ -55,7 +55,9 @@ fn parsed_and_verified(text: &str, pins: &[&str]) -> Result<ValidatedRule, Evalu
         .ok_or(InvalidArtifact)?;
     if routes.is_empty()
         || routes.len()
-            > (if supplied == include_str!("recipient.pin").trim() {
+            > (if supplied == include_str!("derived.pin").trim() {
+                36
+            } else if supplied == include_str!("recipient.pin").trim() {
                 34
             } else {
                 32
