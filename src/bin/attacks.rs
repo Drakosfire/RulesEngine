@@ -118,10 +118,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if v.get("save_damage").is_some() {
                         let trial = v.get_mut("save_damage")?.take();
                         let program = programs.get(trial["cast"]["action"].as_str()?)?;
-                        saves
-                            .as_ref()?
-                            .evaluate(&life, &sub, &policy, program, &[], trial)
-                            .ok()
+                        let solver = saves.as_ref()?;
+                        match factory.as_ref() {
+                            Some(f) => {
+                                solver.funded_damage(&life, &sub, &policy, program, f, trial)
+                            }
+                            None => solver.evaluate(&life, &sub, &policy, program, &[], trial),
+                        }
+                        .ok()
                     } else {
                         if v["snapshot"]["review"].get("condition_sources").is_some() {
                             factory

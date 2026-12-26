@@ -437,6 +437,7 @@ impl SaveFactory {
             raw,
             &[
                 PINS[0],
+                include_str!("recipient.pin").trim(),
                 "3bf1dcaad147f151557dd99143b4274b8fb81967f5e2082d261fc7e4a2f40461",
                 "281fa8fb9ce6319e6fa0775b77ccb0d826707642cfffccd71e7d559b83ab0801",
                 "0b8387a4c0065b41614b81c4cbe00ece834aad74473a055d2527c5a9c52874c1",
@@ -471,6 +472,7 @@ impl SaveFactory {
             || step["op"] == "grant_temporary_hp"
             || step["op"] == "timed_touch"
             || step["op"] == "grant_roll_die"
+            || step["op"] == "recurring_save"
         {
             return quote(step, input);
         }
@@ -533,7 +535,7 @@ fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
             json!({"slot":slot,"spent":price,"remaining":number(&chosen["remaining"])?-price}),
         )
     };
-    if spec["op"] == "grant_roll_die" {
+    if spec["op"] == "grant_roll_die" || spec["op"] == "recurring_save" {
         let count = number(&spec["base_targets"])?
             + (number(slot)? - number(&spec["level"])?) * number(&spec["extra_targets_per_slot"])?;
         if !(1..=11).contains(&count) {
