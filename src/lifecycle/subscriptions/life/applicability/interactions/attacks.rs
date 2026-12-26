@@ -598,3 +598,4 @@ mod tests {
         assert_eq!(growth.quantity(3, &damage::Level::Slot(3)).unwrap(), 4);
     }
 }
+mod grants;
