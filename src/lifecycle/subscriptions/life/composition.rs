@@ -1,6 +1,7 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
 mod grant;
+mod outcomes;
 mod save_grant;
 use super::*;
 use crate::action_factory::{funded_slots, reaction::evaluate_window};
@@ -388,7 +389,12 @@ fn execute(
 ) -> Result<Value> {
     key(&q["caster"])?;
     key(&q["target"])?;
-    let save_grant = p["steps"][0]["op"] == "save_grant";
+    let save_grant = matches!(
+        p["steps"][0]["op"].as_str(),
+        Some("save_grant" | "linked_save")
+    );
+    let partial = p["held"].as_array().is_some_and(|holds| !holds.is_empty());
+    check(!partial || q["components_only"] == true)?;
     if !save_grant {
         range(p, q)?;
     }
@@ -401,7 +407,10 @@ fn execute(
         }
     }
     let result = if save_grant {
-        save_grant::resolve(p, q)?
+        let mut actors = q["actors"].clone();
+        save_grant::evaluate(p, q, |id, term, amount| {
+            impact(life, policy, &mut actors[id], id, term, amount, false)
+        })?
     } else if p["steps"][0]["op"] == "grant" {
         grant::resolve(p, q)?
     } else if p["duration"].is_object() {
@@ -409,6 +418,9 @@ fn execute(
     } else {
         instantaneous(life, policy, p, q)?
     };
+    if partial {
+        return Ok(json!({"status":"component","held":p["held"],"quote":price,"result":result}));
+    }
     Ok(json!({"status":"settled","payment":price,"result":result}))
 }
 
