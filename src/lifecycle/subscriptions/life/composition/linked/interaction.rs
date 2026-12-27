@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 mod appearance;
 mod boundary;
 mod communication;
+mod movement;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
-    communication::applies(t)
+    movement::applies(t)
+        || communication::applies(t)
         || t.get("appearance").is_some()
         || t.get("report").is_some()
         || t.get("boundary").is_some()
@@ -94,6 +96,10 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     query::bind(&mut origin, input, actors)?;
     appearance::bind(&mut origin, input, actors)?;
     communication::bind(&mut origin, input, actors)?;
+    movement::bind(&mut origin, input, actors, base)?;
+    if movement::applies(terms) && p["concentration"] == true {
+        origin.data["focus"] = json!(true);
+    }
     Ok(origin)
 }
 
@@ -103,6 +109,7 @@ pub(super) fn resolve(
     q: &Value,
     mut cursor: events::Cursor,
     expiry: u32,
+    frame: Option<(&Life, &Policy)>,
 ) -> Result<Value> {
     let primary = bind(p, q, expiry, &q["actors"])?;
     let id = primary.id;
@@ -138,6 +145,7 @@ pub(super) fn resolve(
                 && events[0]["tick"] == q["start"],
         )?;
     }
+    let mut travel = movement::Budget::init(&sources)?;
     let mut trace = Vec::new();
     for e in list(&q["events"])? {
         let tick = cursor.observe(e)?;
@@ -146,12 +154,23 @@ pub(super) fn resolve(
         check(q["actors"][next].is_object() && (at > turn || (at == turn && owner == next)))?;
         turn = at;
         owner = next;
+        let before = sources
+            .values()
+            .filter(|s| s.effective() && movement::applies(s.terms))
+            .map(|s| s.id.to_owned())
+            .collect();
         for field in sources.values_mut() {
             field.live &= field.permanent || tick < field.expiry || (instant && field.id == id);
         }
         let src = key(&e["source"])?;
         check(sources.contains_key(src))?;
-        let outcome = match key(&e["kind"])? {
+        let mut outcome = match key(&e["kind"])? {
+            "relocate" | "reaction_move" => {
+                let (life, policy) = frame.ok_or(InvalidRequest)?;
+                movement::instant(&movement::Context { life, policy, q }, &sources, e)?
+            }
+            "travel_step" | "dash" | "leap" | "displace" | "respire" | "submerge" | "traverse"
+            | "escape" => movement::step(&mut sources, e, &q["actors"], &mut spent, &mut travel)?,
             "deliver" | "reply" | "ask" | "notice" | "understand" => {
                 communication::resolve(&mut sources, e, &q["actors"])?
             }
@@ -170,6 +189,7 @@ pub(super) fn resolve(
             "elapse" => json!({"effective":sources[src].effective()}),
             _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
         };
+        movement::release(&sources, &before, e, &mut outcome)?;
         trace.push(outcome);
     }
     if instant {
@@ -205,7 +225,7 @@ mod tests {
         q["events"][0]["id"] = json!("a");
         q["events"][1]["id"] = json!("b");
         q["events"][1]["tick"] = json!(4);
-        let run = |q: &Value| resolve(&programs, &p, q, events::Cursor::new(2), 6);
+        let run = |q: &Value| resolve(&programs, &p, q, events::Cursor::new(2), 6, None);
         let v = run(&q).unwrap();
         assert_eq!(v["trace"][0]["denied_by"], json!(["first", "second"]));
         assert_eq!(v["trace"][1]["denied_by"], json!(["first"]));
