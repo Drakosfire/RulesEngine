@@ -152,3 +152,22 @@ covers two owners, paid and independent grants, contextual restrictions,
 damage and 339 unchanged spell decisions. The host remains responsible
 for truthful inventory, active observations and unsupported choices.
 No admission to the live factory or durable transaction is implied.
+
+### Actor equipment in offline H4
+
+Under the offer port, Attack consumes a trusted host grant and one indexed
+strike. A reaction with a loadout reference uses the recipient's pinned
+Attack program and accepted occurrences, preserving its own permission,
+cost and contribution. The host binds class, version, revision, scores,
+training, free hands including the weapon grip, ready quantities and ammo.
+It supplies own-turn reach adjustments, observed target distances, size,
+clear movement, eligible context and monotonic actor start/end counters.
+Neither the response nor a player controls these observations. The host
+commits the returned ledger, movement and target change atomically.
+
+A light follow-up uses a different occurrence. A permitted split uses
+the same weapon, event and another reachable target. Both use new faces.
+Damage, mitigation and criticals use the existing recipient path. Refresh
+mastery effects on attack observations. Speed reductions are deltas for
+the host, never inferred positions. Unsupported selected riders hold.
+No inventory simulation, player authorization or live projection here.
