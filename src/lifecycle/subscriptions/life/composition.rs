@@ -1,6 +1,7 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
 mod actions;
+mod activation;
 mod bindings;
 mod contributions;
 mod events;
@@ -332,8 +333,21 @@ fn execute(
     key(&q["caster"])?;
     key(&q["target"])?;
     let partial = !list(&p["held"])?.is_empty();
-    check(!partial || q["components_only"] == true)?;
-    let price = payment(pin, id, p, q)?;
+    let only = p["ports"] == json!({"activation":{}});
+    check(!partial || only || q["components_only"] == true)?;
+    let price = if p.get("activation").is_some() {
+        let receipt = activation::authorize(pin, id, p, q)?;
+        if let Some(phase) = receipt.get("phase") {
+            return Ok(json!({"status":phase,"payment":receipt}));
+        }
+        if only {
+            check(partial)?;
+            return Ok(json!({"status":"component","quote":receipt,"held":p["held"]}));
+        }
+        receipt
+    } else {
+        payment(pin, id, p, q)?
+    };
     if price.get("event").is_some() {
         match q["accept"].as_bool() {
             None => return Ok(json!({"status":"ask","context":price["context"]})),
