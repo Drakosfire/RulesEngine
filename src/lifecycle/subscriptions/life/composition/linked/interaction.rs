@@ -7,11 +7,13 @@ mod boundary;
 mod communication;
 mod context;
 mod control;
+mod entity;
 mod movement;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
     t.get("constraint").is_some()
+        || t["creation"].is_object()
         || t["context"].is_object()
         || movement::applies(t)
         || communication::applies(t)
@@ -104,7 +106,8 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     communication::bind(&mut origin, input, actors)?;
     movement::bind(&mut origin, input, actors, base)?;
     context::bind(&mut origin, input, actors)?;
-    if (terms["context"].is_object()
+    if (terms["creation"].is_object()
+        || terms["context"].is_object()
         || movement::applies(terms)
         || terms.get("constraint").is_some())
         && p["concentration"] == true
@@ -122,7 +125,9 @@ pub(super) fn resolve(
     expiry: u32,
     frame: Option<(&Life, &Policy)>,
 ) -> Result<Value> {
-    let primary = bind(p, q, expiry, &q["actors"])?;
+    let mut actors = q["actors"].clone();
+    let mut primary = bind(p, q, expiry, &actors)?;
+    entity::bind(&mut primary, q, &mut actors)?;
     let id = primary.id;
     let required = primary.terms.get("immediate").cloned();
     let instant = primary.terms["query"]["instant"] == true || required.is_some();
@@ -136,7 +141,10 @@ pub(super) fn resolve(
             let began = num(&other["start"])?;
             let until = began
                 .checked_add(
-                    if rule["ports"]["subscriptions"]["constraint"]["next_turn"].is_object() {
+                    if let Some(age) = rule["ports"]["subscriptions"]["creation"].get("authority") {
+                        num(age)?
+                    } else if rule["ports"]["subscriptions"]["constraint"]["next_turn"].is_object()
+                    {
                         u32::MAX - began
                     } else {
                         num(&rule["duration"]["rounds"])?
@@ -144,7 +152,8 @@ pub(super) fn resolve(
                 )
                 .ok_or(InvalidRequest)?;
             check(began <= num(&q["start"])? && other["revision"] == q["revision"])?;
-            let field = bind(rule, other, until, &q["actors"])?;
+            let mut field = bind(rule, other, until, &actors)?;
+            entity::bind(&mut field, other, &mut actors)?;
             check(
                 (field.permanent || num(&q["start"])? < until)
                     && field.live
@@ -155,11 +164,12 @@ pub(super) fn resolve(
     if let Some(others) = q.get("sources") {
         for other in list(others)? {
             context::attach(&mut sources, other)?;
-            control::attach(&mut sources, other, &q["actors"], false)?;
+            control::attach(&mut sources, other, &actors, false)?;
         }
     }
     context::attach(&mut sources, q)?;
-    control::attach(&mut sources, q, &q["actors"], true)?;
+    control::attach(&mut sources, q, &actors, true)?;
+    entity::sync(&sources, &mut actors)?;
     let initial = sources[id].data.clone();
     let expiry = sources[id].expiry;
     let mut spent = Set::new();
@@ -178,7 +188,7 @@ pub(super) fn resolve(
         let tick = cursor.observe(e)?;
         let at = num(&e["turn"])?;
         let next = key(&e["owner"])?;
-        check(q["actors"][next].is_object() && (at > turn || (at == turn && owner == next)))?;
+        check(actors[next].is_object() && (at > turn || (at == turn && owner == next)))?;
         let previous = (turn, owner);
         turn = at;
         owner = next;
@@ -190,6 +200,7 @@ pub(super) fn resolve(
         for field in sources.values_mut() {
             field.live &= field.permanent || tick < field.expiry || (instant && field.id == id);
         }
+        entity::sync(&sources, &mut actors)?;
         context::advance(&sources, at, previous.0, previous.1)?;
         control::advance(&mut sources, at, previous.0, previous.1)?;
         let src = key(&e["source"])?;
@@ -199,10 +210,13 @@ pub(super) fn resolve(
                 json!({"allowed":false})
             } else {
                 match key(&e["kind"])? {
-                    _ if context::applies(e, &sources[src]) => {
-                        context::observe(&mut sources, e, &q["actors"], &mut spent, &mut travel)?
+                    _ if entity::handles(e) => {
+                        entity::observe(&mut sources, e, &mut actors, &mut spent, frame)?
                     }
-                    "decide" | "permission" => control::decide(&mut sources, e, &q["actors"])?,
+                    _ if context::applies(e, &sources[src]) => {
+                        context::observe(&mut sources, e, &actors, &mut spent, &mut travel)?
+                    }
+                    "decide" | "permission" => control::decide(&mut sources, e, &actors)?,
                     "mute_link" | "unmute_link" | "order" | "delegate" | "direct" | "completed"
                     | "harm" | "turn_end" | "moved" | "breach" | "remedy" => {
                         let (life, policy) = frame.ok_or(InvalidRequest)?;
@@ -219,15 +233,15 @@ pub(super) fn resolve(
                     }
                     "travel_step" | "dash" | "leap" | "displace" | "respire" | "submerge"
                     | "traverse" | "escape" => {
-                        movement::step(&mut sources, e, &q["actors"], &mut spent, &mut travel)?
+                        movement::step(&mut sources, e, &actors, &mut spent, &mut travel)?
                     }
                     "deliver" | "reply" | "ask" | "notice" | "understand" => {
-                        communication::resolve(&mut sources, e, &q["actors"])?
+                        communication::resolve(&mut sources, e, &actors)?
                     }
-                    "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
+                    "query" | "inspect" => query::resolve(&sources, e, &actors, &mut spent)?,
                     "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
                     "perceive" | "study" | "contact" | "move_image" | "sound" => {
-                        appearance::observe(&mut sources, e, &q["actors"], &mut spent)?
+                        appearance::observe(&mut sources, e, &actors, &mut spent)?
                     }
                     "recast" if sources[src].terms["appearance"]["recast"] == true => {
                         let o = sources.get_mut(src).ok_or(InvalidRequest)?;
@@ -235,12 +249,13 @@ pub(super) fn resolve(
                         o.live = false;
                         json!({"active":false})
                     }
-                    "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
+                    "attempt" | "occurred" => boundary::resolve(&mut sources, e, &actors)?,
                     "elapse" => json!({"effective":sources[src].effective()}),
                     _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
                 }
             };
         movement::release(&sources, &before, e, &mut outcome)?;
+        entity::sync(&sources, &mut actors)?;
         trace.push(outcome);
     }
     if instant {
@@ -255,9 +270,11 @@ pub(super) fn resolve(
             )
         })
         .collect();
-    Ok(
-        json!({"source":id,"active":sources[id].live,"initial":initial,"expiry":(!sources[id].permanent).then_some(expiry),"sources":states,"trace":trace}),
-    )
+    let mut answer = json!({"source":id,"active":sources[id].live,"initial":initial,"expiry":(!sources[id].permanent).then_some(expiry),"sources":states,"trace":trace});
+    if sources.values().any(|s| s.terms["creation"].is_object()) {
+        answer["actors"] = actors;
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

@@ -2,7 +2,8 @@
 use super::*;
 mod rolls;
 mod spend;
-pub(super) use spend::{allow, speed};
+pub(super) use rolls::resolve;
+pub(super) use spend::{allow, perform, speed};
 
 fn rules<'a>(s: &'a Origin) -> impl Iterator<Item = &'a Value> {
     s.terms["context"]["rules"].as_array().into_iter().flatten()

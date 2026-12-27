@@ -69,7 +69,12 @@ pub(super) fn passes(sources: &Sources, s: &Origin, who: &str, row: &Value) -> R
         num(&s.data["dc"])?,
     )
 }
-pub(super) fn resolve(sources: &Sources, actors: &Value, who: &str, e: &Value) -> Result<Value> {
+pub(in super::super) fn resolve(
+    sources: &Sources,
+    actors: &Value,
+    who: &str,
+    e: &Value,
+) -> Result<Value> {
     let test = key(&e["test"])?;
     let target = match test {
         "attack" => {
