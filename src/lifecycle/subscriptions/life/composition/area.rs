@@ -161,7 +161,7 @@ fn shape(p: &Value, q: &Value, s: &Value) -> Result<Value> {
             let limit = num(if ring {
                 &s["ring_height"]
             } else {
-                &s["height"]
+                &s["height_feet"]
             })?;
             let height = if ring && s["variable_height"] == true {
                 num(&origin["height"])?
@@ -280,6 +280,17 @@ mod tests {
         q["slot"] = json!(1);
         assert!(shape(&p, &q, &s).is_err());
     }
+    #[test]
+    fn solid_line_uses_the_wall_geometry_units() {
+        let s = json!({"kind":"wall","solid":true,"max_straight_length_feet":60,
+            "height_feet":10,"ring_height":20,"visible":false});
+        let p = json!({"feet":60});
+        let mut q = json!({"origin":{"feet":30,"layout":"line","extent":60,"solid":true}});
+        assert_eq!(shape(&p, &q, &s).unwrap()["height"], 10);
+        q["origin"]["height"] = json!(20);
+        assert!(shape(&p, &q, &s).is_err());
+    }
+
     #[test]
     fn shape_limits_depend_on_layout() {
         let s = json!({"kind":"wall","max_ring_diameter_feet":40,"max_straight_length_feet":80,"visible":false});
