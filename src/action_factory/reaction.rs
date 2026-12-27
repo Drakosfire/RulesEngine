@@ -73,6 +73,10 @@ struct Snapshot {
     remaining: BTreeMap<String, u32>,
 }
 
+pub(crate) fn unused(last: u64, own_start: u64) -> bool {
+    last == 0 || last < own_start
+}
+
 fn available(s: &Snapshot, e: &Event) -> bool {
     s.revision > 0
         && s.revision == e.revision
@@ -81,7 +85,7 @@ fn available(s: &Snapshot, e: &Event) -> bool {
         && s.turn_start == e.turn_start
         && s.turn_start <= s.cursor
         && s.own_start <= s.turn_start
-        && (s.last_reaction == 0 || s.last_reaction < s.own_start)
+        && unused(s.last_reaction, s.own_start)
         && s.last_slot <= s.cursor
         && s.can_react
         && !s.actor.trim().is_empty()
