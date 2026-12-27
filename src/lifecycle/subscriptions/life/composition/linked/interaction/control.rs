@@ -320,6 +320,7 @@ pub(super) fn permits(sources: &Sources, e: &Value) -> Result<bool> {
     }
     let (moves, cost) = match key(&e["kind"])? {
         "travel_step" | "leap" | "traverse" | "slip_free" => (true, ""),
+        "command" | "task" if e["action"].is_string() => (false, key(&e["action"])?),
         "perform" => (false, key(&e["action"])?),
         "dash" | "direct" => (false, "Bonus Action"),
         "submerge" if e["fall"] == false => (true, "Bonus Action"),

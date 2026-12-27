@@ -52,6 +52,7 @@ pub(super) fn derive(sources: &Sources, e: &Value, who: &str) -> Result<Value> {
 
 fn cost(e: &Value) -> Result<Option<&str>> {
     Ok(match key(&e["kind"])? {
+        "command" | "task" => e.get("action").map(key).transpose()?,
         "perform" => Some(key(&e["action"])?),
         "dash" | "direct" => Some("Bonus Action"),
         "submerge" if e["fall"] == false => Some("Bonus Action"),
@@ -90,7 +91,11 @@ pub(in super::super) fn allow(sources: &Sources, e: &Value, spent: &query::Spent
     }
     Ok(true)
 }
-pub(super) fn perform(sources: &Sources, e: &Value, spent: &mut query::Spent) -> Result<Value> {
+pub(in super::super) fn perform(
+    sources: &Sources,
+    e: &Value,
+    spent: &mut query::Spent,
+) -> Result<Value> {
     let who = key(&e["actor"])?;
     let turn = num(&e["turn"])?;
     let c = key(&e["action"])?;
