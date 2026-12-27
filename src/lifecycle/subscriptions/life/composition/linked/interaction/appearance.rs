@@ -299,6 +299,7 @@ mod tests {
             live: true,
             muted: Set::new(),
             learned: Set::new(),
+            link_blocks: Set::new(),
             permanent: false,
             data: json!({"subject":"x","school":"Illusion"}),
         };
