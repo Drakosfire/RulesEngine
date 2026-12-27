@@ -174,9 +174,11 @@ impl Area<'_> {
                     && e["requires"] == "sight"
                     && flag(&e["obscured"])?;
                 let hearing = state["deafened"] == true && e["requires"] == "hearing";
-                Ok(
-                    json!({"automatic_failure":sight||hearing,"disadvantage":self.active(id)&&grant["label"]=="Poisoned"}),
-                )
+                let poisoned = self.active(id) && grant["label"] == "Poisoned";
+                if let Some(rule) = passive.get("check_modifier") {
+                    return observed_check(rule, e, live, poisoned, sight || hearing);
+                }
+                Ok(json!({"automatic_failure":sight||hearing,"disadvantage":poisoned}))
             }
             "enter" if live && self.terms.get("travel").is_some() => Ok(
                 json!({"recognized":flag(&self.actors[id]["saw_creation"])?||self.seen.contains(id)}),
@@ -184,6 +186,75 @@ impl Area<'_> {
             "wind" | "turn_start" | "turn_end" | "elapse" | "concentration_end" | "end_area"
             | "enter" | "exit" | "coverage" | "move" => Ok(Value::Null),
             _ => Err(InvalidRequest),
+        }
+    }
+}
+
+// Membership of the observer says nothing about the perceived space.
+// The host supplies that spatial observation. The rule determines the mode.
+fn observed_check(
+    rule: &Value,
+    e: &Value,
+    live: bool,
+    poisoned: bool,
+    automatic: bool,
+) -> Result<Value> {
+    actions::fields(rule, &["check", "requires", "mode"])?;
+    check(rule["mode"] == "disadvantage")?;
+    let matches = key(&e["skill"])? == key(&rule["check"])?
+        && key(&e["requires"])? == key(&rule["requires"])?;
+    let affected = live && matches && flag(&e["subject_inside"])?;
+    let disadvantage = poisoned || affected;
+    let mut out = json!({"automatic_failure":automatic,"disadvantage":disadvantage});
+    if let Some(roll) = e.get("roll") {
+        check(!automatic)?;
+        actions::fields(roll, &["advantage", "disadvantage", "faces", "modifier"])?;
+        out["roll"] = contributions::contest(roll, false, disadvantage, 0)?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn subject_scope_and_roll_mode_are_independent() {
+        let rule = json!({"check":"Wisdom (Perception)","requires":"sight","mode":"disadvantage"});
+        let mut event = json!({"skill":"Wisdom (Perception)","requires":"sight","subject_inside":true,
+            "roll":{"faces":[16,4],"advantage":false,"disadvantage":false,"modifier":2}});
+        let result = observed_check(&rule, &event, true, false, false).unwrap();
+        assert_eq!(result["roll"]["total"], 6);
+        assert_eq!(result["automatic_failure"], false);
+        event["roll"]["advantage"] = json!(true);
+        assert!(observed_check(&rule, &event, true, false, false).is_err());
+        event["roll"]["faces"] = json!([11]);
+        let cancelled = observed_check(&rule, &event, true, false, false).unwrap();
+        assert_eq!(cancelled["roll"]["mode"], "normal");
+        event["roll"]["advantage"] = json!(false);
+        assert_eq!(
+            observed_check(&rule, &event, false, false, false).unwrap()["disadvantage"],
+            false
+        );
+        event["subject_inside"] = json!(false);
+        assert_eq!(
+            observed_check(&rule, &event, true, false, false).unwrap()["disadvantage"],
+            false
+        );
+        event["subject_inside"] = Value::Null;
+        assert!(observed_check(&rule, &event, true, false, false).is_err());
+        for (skill, sense) in [
+            ("Wisdom (Perception)", "hearing"),
+            ("Intelligence (Investigation)", "sight"),
+        ] {
+            let check = json!({"skill":skill,"requires":sense,"subject_inside":true});
+            assert_eq!(
+                observed_check(&rule, &check, true, false, false).unwrap()["disadvantage"],
+                false
+            );
+            assert_eq!(
+                observed_check(&rule, &check, true, true, false).unwrap()["disadvantage"],
+                true
+            );
         }
     }
 }

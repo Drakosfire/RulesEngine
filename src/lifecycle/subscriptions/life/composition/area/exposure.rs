@@ -57,10 +57,12 @@ impl Area<'_> {
         Ok(pass)
     }
     pub(super) fn expose(&mut self, id: &str, event: Option<&str>, row: &Value) -> Result<Value> {
-        if self.terms.get("subscriptions").is_some() {
-            return self.dispatch(id, event, row);
-        }
-        let mut out = json!({});
+        let mut out = if self.terms.get("subscriptions").is_some() {
+            self.dispatch(id, event, row)?
+        } else {
+            check(row.get("answers").is_none())?;
+            json!({})
+        };
         if !self.due(id, event, row)? {
             check(row.get("save").is_none() && row.get("damage").is_none())?;
             return Ok(out);
