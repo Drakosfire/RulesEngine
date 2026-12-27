@@ -49,7 +49,7 @@ fn selection(p: &Value, q: &Value, entry: &Value) -> Result<Value> {
 }
 
 // The answer supplies d20 faces and an actor modifier. Derive mode and result.
-fn contest(roll: &Value, adv: bool, dis: bool, extra: u32) -> Result<Value> {
+pub(super) fn contest(roll: &Value, adv: bool, dis: bool, extra: u32) -> Result<Value> {
     let positive = flag(&roll["advantage"])?;
     let negative = flag(&roll["disadvantage"])?;
     let mode = roll_mode(adv || positive, dis || negative, "normal");
