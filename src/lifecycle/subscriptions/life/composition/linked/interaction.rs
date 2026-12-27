@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 mod appearance;
 mod boundary;
 mod communication;
+mod control;
 mod movement;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
-    movement::applies(t)
+    t.get("constraint").is_some()
+        || movement::applies(t)
         || communication::applies(t)
         || t.get("appearance").is_some()
         || t.get("report").is_some()
@@ -27,6 +29,7 @@ struct Origin<'a> {
     live: bool,
     muted: Set<String>,
     learned: Set<String>,
+    link_blocks: Set<String>,
     permanent: bool,
     data: Value,
 }
@@ -87,6 +90,7 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
         live: true,
         muted: Set::new(),
         learned: Set::new(),
+        link_blocks: Set::new(),
         permanent: false,
         data: json!({}),
     };
@@ -97,7 +101,8 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     appearance::bind(&mut origin, input, actors)?;
     communication::bind(&mut origin, input, actors)?;
     movement::bind(&mut origin, input, actors, base)?;
-    if movement::applies(terms) && p["concentration"] == true {
+    if (movement::applies(terms) || terms.get("constraint").is_some()) && p["concentration"] == true
+    {
         origin.data["focus"] = json!(true);
     }
     Ok(origin)
@@ -115,7 +120,7 @@ pub(super) fn resolve(
     let id = primary.id;
     let required = primary.terms.get("immediate").cloned();
     let instant = primary.terms["query"]["instant"] == true || required.is_some();
-    let initial = primary.data.clone();
+
     let mut sources = Sources::from([(id, primary)]);
     let mut turn = num(&q["turn"])?;
     let mut owner = key(&q["caster"])?;
@@ -124,7 +129,13 @@ pub(super) fn resolve(
             let rule = programs.get(key(&other["action"])?).ok_or(InvalidRequest)?;
             let began = num(&other["start"])?;
             let until = began
-                .checked_add(num(&rule["duration"]["rounds"])?)
+                .checked_add(
+                    if rule["ports"]["subscriptions"]["constraint"]["next_turn"].is_object() {
+                        u32::MAX - began
+                    } else {
+                        num(&rule["duration"]["rounds"])?
+                    },
+                )
                 .ok_or(InvalidRequest)?;
             check(began <= num(&q["start"])? && other["revision"] == q["revision"])?;
             let field = bind(rule, other, until, &q["actors"])?;
@@ -135,6 +146,14 @@ pub(super) fn resolve(
             )?;
         }
     }
+    if let Some(others) = q.get("sources") {
+        for other in list(others)? {
+            control::attach(&mut sources, other, &q["actors"], false)?;
+        }
+    }
+    control::attach(&mut sources, q, &q["actors"], true)?;
+    let initial = sources[id].data.clone();
+    let expiry = sources[id].expiry;
     let mut spent = Set::new();
     if instant {
         let events = list(&q["events"])?;
@@ -152,6 +171,7 @@ pub(super) fn resolve(
         let at = num(&e["turn"])?;
         let next = key(&e["owner"])?;
         check(q["actors"][next].is_object() && (at > turn || (at == turn && owner == next)))?;
+        let previous = (turn, owner);
         turn = at;
         owner = next;
         let before = sources
@@ -162,32 +182,50 @@ pub(super) fn resolve(
         for field in sources.values_mut() {
             field.live &= field.permanent || tick < field.expiry || (instant && field.id == id);
         }
+        control::advance(&mut sources, at, previous.0, previous.1)?;
         let src = key(&e["source"])?;
         check(sources.contains_key(src))?;
-        let mut outcome = match key(&e["kind"])? {
-            "relocate" | "reaction_move" => {
-                let (life, policy) = frame.ok_or(InvalidRequest)?;
-                movement::instant(&movement::Context { life, policy, q }, &sources, e)?
+        let mut outcome = if !control::permits(&sources, e)? {
+            json!({"allowed":false})
+        } else {
+            match key(&e["kind"])? {
+                "decide" | "permission" => control::decide(&mut sources, e, &q["actors"])?,
+                "mute_link" | "unmute_link" | "order" | "delegate" | "direct" | "completed"
+                | "harm" | "turn_end" | "moved" | "breach" | "remedy" => {
+                    let (life, policy) = frame.ok_or(InvalidRequest)?;
+                    control::change(
+                        &mut sources,
+                        e,
+                        &mut spent,
+                        &movement::Context { life, policy, q },
+                    )?
+                }
+                "relocate" | "reaction_move" => {
+                    let (life, policy) = frame.ok_or(InvalidRequest)?;
+                    movement::instant(&movement::Context { life, policy, q }, &sources, e)?
+                }
+                "travel_step" | "dash" | "leap" | "displace" | "respire" | "submerge"
+                | "traverse" | "escape" => {
+                    movement::step(&mut sources, e, &q["actors"], &mut spent, &mut travel)?
+                }
+                "deliver" | "reply" | "ask" | "notice" | "understand" => {
+                    communication::resolve(&mut sources, e, &q["actors"])?
+                }
+                "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
+                "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
+                "perceive" | "study" | "contact" | "move_image" | "sound" => {
+                    appearance::observe(&mut sources, e, &q["actors"], &mut spent)?
+                }
+                "recast" if sources[src].terms["appearance"]["recast"] == true => {
+                    let o = sources.get_mut(src).ok_or(InvalidRequest)?;
+                    check(e["actor"] == o.caster && o.live)?;
+                    o.live = false;
+                    json!({"active":false})
+                }
+                "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
+                "elapse" => json!({"effective":sources[src].effective()}),
+                _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
             }
-            "travel_step" | "dash" | "leap" | "displace" | "respire" | "submerge" | "traverse"
-            | "escape" => movement::step(&mut sources, e, &q["actors"], &mut spent, &mut travel)?,
-            "deliver" | "reply" | "ask" | "notice" | "understand" => {
-                communication::resolve(&mut sources, e, &q["actors"])?
-            }
-            "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
-            "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
-            "perceive" | "study" | "contact" | "move_image" | "sound" => {
-                appearance::observe(&mut sources, e, &q["actors"], &mut spent)?
-            }
-            "recast" if sources[src].terms["appearance"]["recast"] == true => {
-                let o = sources.get_mut(src).ok_or(InvalidRequest)?;
-                check(e["actor"] == o.caster && o.live)?;
-                o.live = false;
-                json!({"active":false})
-            }
-            "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
-            "elapse" => json!({"effective":sources[src].effective()}),
-            _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
         };
         movement::release(&sources, &before, e, &mut outcome)?;
         trace.push(outcome);
