@@ -181,7 +181,7 @@ pub(super) fn step(
     if kind == "dash" {
         check(who == s.caster && s.effective() && num(&e["turn"])? > num(&s.data["turn"])?)?;
         query::pay(e, who, &t["dash"]["repeat"], paid)?;
-        let speed = num(&e["speed"])?;
+        let speed = context::speed(sources, who, num(&e["speed"])?)?;
         let extra = budget
             .extra
             .entry((num(&e["turn"])?, who.into()))
@@ -242,7 +242,9 @@ pub(super) fn step(
         _ => return Err(InvalidRequest),
     };
     check(cost > 0)?;
-    Ok(json!({"allowed":true,"cost":cost,"left":budget.take(e,who,cost,speed)?}))
+    Ok(
+        json!({"allowed":true,"cost":cost,"left":budget.take(e,who,cost,context::speed(sources,who,speed)?)?}),
+    )
 }
 
 // Release is computed after the whole same-tick change. The remaining
