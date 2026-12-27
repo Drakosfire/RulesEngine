@@ -222,7 +222,7 @@ pub(super) fn resolve(
         .checked_add(granted::duration(p, q, terms)?)
         .ok_or(InvalidRequest)?;
     if interaction::applies(terms) {
-        return interaction::resolve(programs, p, q, cursor, expiry);
+        return interaction::resolve(programs, p, q, cursor, expiry, Some((life, policy)));
     }
     let mut state = Source {
         life,
