@@ -27,7 +27,7 @@ impl Area<'_> {
             return Ok(());
         };
         let steps = steps.as_object().ok_or(InvalidArtifact)?;
-        check(!steps.is_empty() && self.terms.get("save").is_none())?;
+        check(!steps.is_empty())?;
         let occupied = selected
             .iter()
             .any(|v| v["actor"].as_str().is_some_and(|id| !self.object(id)));
@@ -63,7 +63,6 @@ impl Area<'_> {
     ) -> Result<Value> {
         let mut receipts = json!({});
         let answers = row.get("answers");
-        check(row.get("save").is_none() && row.get("damage").is_none())?;
         let mut count = 0;
         let steps = &self.terms["subscriptions"];
         for (id, s) in steps.as_object().ok_or(InvalidArtifact)? {
