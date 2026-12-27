@@ -4,10 +4,12 @@ use super::*;
 use std::collections::BTreeMap;
 mod appearance;
 mod boundary;
+mod communication;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
-    t.get("appearance").is_some()
+    communication::applies(t)
+        || t.get("appearance").is_some()
         || t.get("report").is_some()
         || t.get("boundary").is_some()
         || t.get("query").is_some()
@@ -91,6 +93,7 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     }
     query::bind(&mut origin, input, actors)?;
     appearance::bind(&mut origin, input, actors)?;
+    communication::bind(&mut origin, input, actors)?;
     Ok(origin)
 }
 
@@ -103,7 +106,8 @@ pub(super) fn resolve(
 ) -> Result<Value> {
     let primary = bind(p, q, expiry, &q["actors"])?;
     let id = primary.id;
-    let instant = primary.terms["query"]["instant"] == true;
+    let required = primary.terms.get("immediate").cloned();
+    let instant = primary.terms["query"]["instant"] == true || required.is_some();
     let initial = primary.data.clone();
     let mut sources = Sources::from([(id, primary)]);
     let mut turn = num(&q["turn"])?;
@@ -129,7 +133,7 @@ pub(super) fn resolve(
         let events = list(&q["events"])?;
         check(
             events.len() == 1
-                && events[0]["kind"] == "query"
+                && events[0]["kind"] == required.unwrap_or(json!("query"))
                 && events[0]["source"] == id
                 && events[0]["tick"] == q["start"],
         )?;
@@ -148,6 +152,9 @@ pub(super) fn resolve(
         let src = key(&e["source"])?;
         check(sources.contains_key(src))?;
         let outcome = match key(&e["kind"])? {
+            "deliver" | "reply" | "ask" | "notice" | "understand" => {
+                communication::resolve(&mut sources, e, &q["actors"])?
+            }
             "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
             "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
             "perceive" | "study" | "contact" | "move_image" | "sound" => {

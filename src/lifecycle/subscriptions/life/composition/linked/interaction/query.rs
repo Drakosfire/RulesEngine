@@ -69,7 +69,7 @@ pub(super) fn relocate(sources: &mut Sources, e: &Value, spent: &mut Spent) -> R
     Ok(json!({"origin":sources[id].data["origin"]}))
 }
 
-fn obstructed(rule: &Value, item: &Value) -> Result<bool> {
+pub(super) fn obstructed(rule: &Value, item: &Value) -> Result<bool> {
     if rule.get("forms").is_none() && rule["lead"] != true {
         return Ok(false);
     }
