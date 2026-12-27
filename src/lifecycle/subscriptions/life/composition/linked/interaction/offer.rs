@@ -1,8 +1,15 @@
 //! Nonspell offers are capabilities on the common action program.
 use super::*;
 mod payment;
+mod window;
 
-pub(in super::super::super) fn execute(pin: &str, id: &str, p: &Value, q: &Value) -> Result<Value> {
+pub(in super::super::super) fn execute(
+    pin: &str,
+    id: &str,
+    p: &Value,
+    q: &Value,
+    programs: &Value,
+) -> Result<Value> {
     let ports = &p["ports"];
     let t = &ports["offer"];
     let owner = key(&q["owner"])?;
@@ -27,6 +34,9 @@ pub(in super::super::super) fn execute(pin: &str, id: &str, p: &Value, q: &Value
             && q["grant"]["eligible"] == true
             && q.get("slot").is_none(),
     )?;
+
+    let sources = window::observed(programs, q)?;
+    let available = window::ready(t, q, &sources)?;
     let state = payment::reserve(t, q)?;
     let mut request = q.clone();
     request
@@ -34,6 +44,18 @@ pub(in super::super::super) fn execute(pin: &str, id: &str, p: &Value, q: &Value
         .ok_or(InvalidRequest)?
         .remove("response");
     let context = hash(&json!([pin, request]));
-    check(q.get("response").is_none())?;
-    Ok(json!({"status":"quote","context":context,"cost":t["cost"],"reserved":state}))
+    let Some(reply) = q.get("response") else {
+        return Ok(
+            json!({"status":"ask","context":context,"available":available,"recipient":q["recipient"],"cost":t["cost"],"attacks":t["attacks"]}),
+        );
+    };
+    check(
+        reply["context"] == context && reply["actor"] == q["recipient"] && reply["event"] == event,
+    )?;
+    let accepted = flag(&reply["accept"])?;
+    check(!accepted || available)?;
+    let ledger = window::close(q, state, accepted)?;
+    let resume = json!({"owner":owner,"turn":q["turn"]});
+    check(!accepted && reply.get("strike").is_none())?;
+    Ok(json!({"status":"settled","accepted":false,"resume":resume,"ledger":ledger}))
 }
