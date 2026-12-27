@@ -22,6 +22,9 @@ impl Area<'_> {
         let terrain = self.terms["passive"].get("terrain");
         let extra = if let Some(v) = terrain { num(v)? } else { 0 };
         let mut rate = 1 + u64::from(extra.max(num(&e["other_terrain"])?));
+        if let Some(cost) = self.terms["passive"].get("cost") {
+            rate = rate.max(u64::from(num(cost)?));
+        }
         if !forced {
             check(!(self.active(id) && grant["speed_zero"] == true))?;
             if self.actors[id]["actor"]["prone"] == true {
@@ -154,6 +157,10 @@ impl Area<'_> {
                         .is_some_and(|x| x.iter().any(|a| a == action));
                 let verbal = flag(&e["verbal"])?;
                 Ok(json!({"blocked":blocked || (verbal && state["verbal_blocked"]==true)}))
+            }
+            "sight" => {
+                let crosses = flag(&e["crosses"])?;
+                Ok(json!({"blocked":live && passive["blocks_sight"]==true && crosses}))
             }
             "speech" => {
                 let prohibited = state["truth_required"] == true && flag(&e["deliberate_lie"])?;

@@ -14,7 +14,7 @@ pub(super) struct Occupancy {
     first: bool,
     closed: bool,
     entered: Set<String>,
-    saves: Set<String>,
+    saves: Set<(String, String)>,
     handled: Set<String>,
     pub expiry: u32,
 }
@@ -44,8 +44,8 @@ impl Occupancy {
         self.active = false;
         self.members.clear();
     }
-    pub fn charge(&mut self, who: &str) -> bool {
-        self.saves.insert(who.into())
+    pub fn charge(&mut self, who: &str, step: &str) -> bool {
+        self.saves.insert((who.into(), step.into()))
     }
     pub fn once(&mut self, who: &str) -> bool {
         self.handled.insert(who.into())
@@ -135,14 +135,15 @@ mod tests {
             area.observe(&e(1, "enter", 0, 0)).unwrap(),
             Some("first_entry")
         );
-        assert!(area.charge("a") && area.charge("b") && !area.charge("a"));
+        assert!(area.charge("a", "appearance"));
+        assert!(area.charge("a", "save") && area.charge("b", "save") && !area.charge("a", "save"));
         area.observe(&e(2, "exit", 0, 0)).unwrap();
         assert_eq!(area.observe(&e(3, "enter", 0, 0)).unwrap(), Some("entry"));
         assert_eq!(
             area.observe(&e(4, "turn_start", 1, 0)).unwrap(),
             Some("start")
         );
-        assert!(area.charge("a") && area.once("a") && !area.once("a"));
+        assert!(area.charge("a", "save") && area.once("a") && !area.once("a"));
         assert_eq!(area.observe(&e(5, "turn_end", 1, 0)).unwrap(), Some("end"));
         assert!(area.observe(&e(6, "move", 1, 0)).is_err());
     }

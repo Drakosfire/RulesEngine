@@ -24,3 +24,23 @@ canceled within that tick. One maintained source per encounter, at most
 32 recipients and 128 ordered occurrences. Owned, external and retained
 conditions are separate. No slot accounting, time generation, dice,
 World reads, cross-cast orchestration or persistent writes.
+
+## Common action area replay under controls
+
+A compiled area can carry subscriptions keyed by a digest of the typed
+consequence. One source owns activation, payment, members and expiry.
+For a source, event IDs are unique. Elapsed rounds may repeat. A new
+turn ordinal resets first entry and the set of (creature, step) charges.
+An application snapshot does not establish an entry. One step can match
+multiple kinds of event. Different steps can independently match a tick.
+
+Supply observations in the existing composition probe. For an initial
+simultaneous save, supply one array of dice faces under shared[step].
+Per-actor answers[step] supplies only the save. For a later hit supply
+damage faces there, with a save only if required. Reject unasked,
+duplicate or incomplete work. Current roll modifiers and advantage
+flags are host observations. The engine computes the outcome, half
+damage, defenses, HP and the charge. A rejected batch cannot commit.
+A source-relative side and distance come from the host. Sight is a
+crossing observation. Movement costs apply to reported interior segments.
+No geometry solver, durable ledger or cross-cast interrupt queue.

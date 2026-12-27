@@ -37,16 +37,9 @@ impl Area<'_> {
                 v => v == event,
             };
         }
-        Ok(matched && (s["once"] != true || self.clock.charge(id)))
+        Ok(matched && (s["once"] != true || self.clock.charge(id, "save")))
     }
-    pub(super) fn expose(&mut self, id: &str, event: Option<&str>, row: &Value) -> Result<Value> {
-        let mut out = json!({});
-        if !self.due(id, event, row)? {
-            check(row.get("save").is_none() && row.get("damage").is_none())?;
-            return Ok(out);
-        }
-        let s = &self.terms["save"];
-        let roll = &row["save"];
+    pub(super) fn save(&self, id: &str, s: &Value, roll: &Value, out: &mut Value) -> Result<bool> {
         let grant = &s["grant"];
         let disadvantaged =
             self.active(id) && grant["speed_zero"] == true && s["ability"] == "Dexterity";
@@ -61,6 +54,20 @@ impl Area<'_> {
         )?;
         out["passed"] = json!(pass);
         out["roll"] = result;
+        Ok(pass)
+    }
+    pub(super) fn expose(&mut self, id: &str, event: Option<&str>, row: &Value) -> Result<Value> {
+        if self.terms.get("subscriptions").is_some() {
+            return self.dispatch(id, event, row);
+        }
+        let mut out = json!({});
+        if !self.due(id, event, row)? {
+            check(row.get("save").is_none() && row.get("damage").is_none())?;
+            return Ok(out);
+        }
+        let s = &self.terms["save"];
+        let grant = &s["grant"];
+        let pass = self.save(id, s, &row["save"], &mut out)?;
         let damage = &s["pool"];
         if damage.is_object() && (!pass || damage.get("divisor").is_some()) {
             let raw = outcomes::roll(self.p, self.q, damage, &row["damage"])?;
