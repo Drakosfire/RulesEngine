@@ -36,11 +36,11 @@ pub(super) fn resolve(p: &Value, q: &Value) -> Result<Value> {
     let independent = recipients(p, q)?;
     let mut active: Set<&str> = independent.keys().copied().collect();
     let mut trace = vec![];
-    let mut at = num(&q["start"])?;
+    let at = num(&q["start"])?;
     let expiry = at
         .checked_add(num(&p["duration"]["rounds"])?)
         .ok_or(InvalidRequest)?;
-    let mut seen = Set::new();
+    let mut cursor = events::Cursor::new(at);
     let grant = &p["ports"]["automatic"]["grant"];
     let mut after = Set::new();
     if let Some(release) = p.get("release") {
@@ -57,9 +57,7 @@ pub(super) fn resolve(p: &Value, q: &Value) -> Result<Value> {
     let events = list(&q["events"])?;
     check(events.len() <= 4096)?;
     for e in events {
-        let tick = num(&e["tick"])?;
-        check(tick >= at && seen.insert(key(&e["id"])?))?;
-        at = tick;
+        let tick = cursor.observe(e)?;
         if tick >= expiry {
             active.clear();
         }

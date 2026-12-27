@@ -497,7 +497,7 @@ mod condition;
 mod derived;
 mod restoration;
 mod sight;
-mod temporary;
+pub(crate) mod temporary;
 mod timed;
 
 fn quote(spec: &Value, input: &Value) -> Result<Value, EvaluationError> {
