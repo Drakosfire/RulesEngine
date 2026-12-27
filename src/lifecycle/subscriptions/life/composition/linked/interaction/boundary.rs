@@ -191,7 +191,28 @@ pub(super) fn resolve(sources: &mut Sources, e: &Value, actors: &Value) -> Resul
         _ => return Err(InvalidRequest),
     };
     key(&e["subject"])?;
-    let blocked = denied(sources, e, actors, channel, level)?;
+    let mut snapshot = actors.clone();
+    if matches!(channel, "physical" | "reach") {
+        let subject = key(&e["subject"])?;
+        if snapshot[subject].is_object() {
+            if let Some(kind) = appearance::masked(sources, subject)? {
+                snapshot[subject]["type"] = json!(kind);
+            }
+        }
+    }
+    let mut blocked = denied(sources, e, &snapshot, channel, level)?;
+    if channel == "targeting" {
+        for o in sources.values().filter(|o| {
+            o.effective()
+                && o.terms.get("protection").is_some()
+                && o.data["protected"] == e["subject"]
+        }) {
+            if key(&e["school"])? == o.terms["protection"]["school"] {
+                blocked.push(o.id.to_string());
+            }
+        }
+        blocked.sort();
+    }
     if e["kind"] == "attempt" {
         return Ok(json!({"allowed":blocked.is_empty(),"denied_by":blocked}));
     }
