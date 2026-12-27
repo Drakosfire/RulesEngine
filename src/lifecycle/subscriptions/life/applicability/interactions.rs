@@ -209,12 +209,11 @@ impl Composition {
             }
             return Ok(json!({"success":false,"forced":true,"trace":trace,"ability":ability}));
         }
-        let mode = match (flags.contains("advantage"), flags.contains("disadvantage")) {
-            (true, true) => &self.opposed,
-            (true, false) => "advantage",
-            (false, true) => "disadvantage",
-            _ => "normal",
-        };
+        let mode = roll_mode(
+            flags.contains("advantage"),
+            flags.contains("disadvantage"),
+            &self.opposed,
+        );
         let count: usize = decode(&self.modes[mode]["dice_count"])?;
         let mut plan = json!({"stage":stage,"ability":ability,"dc":dc,"mode":mode,"count":count,"dice":dice,"bonus":bonus,"trace":trace});
         let request = hash(&json!([context, plan]));
@@ -459,5 +458,14 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(select(&rows, None).unwrap().reasons["x"], "recency");
+    }
+}
+
+pub(crate) fn roll_mode(advantage: bool, disadvantage: bool, opposed: &str) -> &str {
+    match (advantage, disadvantage) {
+        (true, true) => opposed,
+        (true, false) => "advantage",
+        (false, true) => "disadvantage",
+        _ => "normal",
     }
 }

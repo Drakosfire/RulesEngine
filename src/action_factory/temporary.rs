@@ -103,15 +103,19 @@ pub(super) fn resolve(
         (1.., [_, reply]) if reply["request"] == choice => text(&reply["value"])?,
         _ => return Err(InvalidRequest),
     };
-    let next = match selected {
-        "keep_old" => old,
-        "take_new" => offer,
-        _ => return Err(InvalidRequest),
-    };
+    let next = replacement(old, offer, selected)?;
     Ok(
         json!({"status":"proposal","cast":input["cast"],"target":input["actor"],"program":spec["program"],
         "payment":payment,"current":old,"offer":offer,"choice":selected,"temporary":next,"receipt":digest(input)}),
     )
+}
+
+pub(crate) fn replacement(old: u64, offer: u64, selected: &str) -> Result<u64, EvaluationError> {
+    match selected {
+        "keep_old" => Ok(old),
+        "take_new" => Ok(offer),
+        _ => Err(InvalidRequest),
+    }
 }
 
 #[cfg(test)]

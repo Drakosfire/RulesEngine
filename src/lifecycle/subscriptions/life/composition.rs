@@ -2,6 +2,7 @@
 //! Only compiled consequences run. No world access or submitted executable events.
 mod actions;
 mod bindings;
+mod events;
 mod grant;
 mod outcomes;
 mod save_grant;

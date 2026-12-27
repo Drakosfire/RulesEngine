@@ -77,7 +77,7 @@ pub(super) fn evaluate_terms(
     let source = key(&q["cast"])?;
     let caster = key(&q["caster"])?;
     let dc = num(&q["grant"]["dc"])?;
-    let mut at = num(&q["start"])?;
+    let at = num(&q["start"])?;
     let clock = &grant["clock"];
     let expires = if grant.is_null() || clock["until"] == "end_caster_next_turn" {
         None
@@ -187,15 +187,13 @@ pub(super) fn evaluate_terms(
         .filter(|id| ports["audience"] == "recipient" && active.contains_key(**id))
         .copied()
         .collect();
-    let mut seen = Set::new();
+    let mut cursor = events::Cursor::new(at);
     let mut retries = Set::new();
     let mut trace = vec![];
     for e in list(&q["events"])? {
-        let tick = num(&e["tick"])?;
+        let tick = cursor.observe(e)?;
         let who = key(&e["actor"])?;
-        check(tick >= at && seen.insert(key(&e["id"])?))?;
-        at = tick;
-        if expires.is_some_and(|end| at >= end) {
+        if expires.is_some_and(|end| tick >= end) {
             active.clear();
         }
         let kind = key(&e["kind"])?;
