@@ -5,6 +5,7 @@ use occupancy::Occupancy;
 use std::collections::BTreeMap;
 mod exposure;
 mod observe;
+mod subscriptions;
 
 struct Area<'a> {
     life: &'a Life,
@@ -17,6 +18,7 @@ struct Area<'a> {
     actors: Value,
     grant: Set<String>,
     seen: Set<String>,
+    shared: BTreeMap<String, u32>,
     travel: BTreeMap<String, u32>,
     upkeep: bool,
 }
@@ -150,6 +152,29 @@ fn shape(p: &Value, q: &Value, s: &Value) -> Result<Value> {
         };
         let length = num(&origin["extent"])?;
         check(length > 0 && length <= num(&s[limit])?)?;
+        if s["solid"] == true {
+            check(origin["solid"] == true)?;
+            let ring = origin["layout"] == "ring";
+            if ring && s["fixed_diameter"] == true {
+                check(length == num(&s[limit])?)?;
+            }
+            let limit = num(if ring {
+                &s["ring_height"]
+            } else {
+                &s["height"]
+            })?;
+            let height = if ring && s["variable_height"] == true {
+                num(&origin["height"])?
+            } else {
+                check(origin.get("height").is_none_or(|v| v == limit))?;
+                limit
+            };
+            check(height > 0 && height <= limit)?;
+            out["height"] = json!(height);
+            if let Some(v) = origin.get("side") {
+                out["side"] = v.clone();
+            }
+        }
         out["layout"] = origin["layout"].clone();
         out["extent"] = json!(length);
     }
@@ -161,7 +186,7 @@ pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Res
     check(p["duration"]["concentration"] == p["concentration"] && num(&q["grant"]["dc"])? > 0)?;
     let caster = key(&q["caster"])?;
     let t = &p["ports"]["area"];
-    actions::fields(t, &["shape", "passive", "save", "travel"])?;
+    actions::fields(t, &["shape", "passive", "save", "travel", "subscriptions"])?;
     let bound = shape(p, q, &t["shape"])?;
     let clock = Occupancy::new(
         num(&q["start"])?,
@@ -181,6 +206,7 @@ pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Res
         actors: q["actors"].clone(),
         grant: Set::new(),
         seen: Set::new(),
+        shared: BTreeMap::new(),
         travel: BTreeMap::new(),
         upkeep: flag(&p["concentration"])?,
     };
@@ -215,6 +241,7 @@ pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Res
         check(members.contains(&row["actor"]))?;
         a.clock.install(who, flag(&row["full"])?)?;
     }
+    a.prepare(selected)?;
     for row in selected {
         let who = key(&row["actor"])?;
         let mut receipt = a.expose(who, Some("initial"), row)?;
