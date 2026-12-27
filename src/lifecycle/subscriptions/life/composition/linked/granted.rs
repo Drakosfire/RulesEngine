@@ -44,6 +44,13 @@ impl Source<'_> {
             self.grant["equipment"] = json!(key(&item["id"])?);
         }
         match key(&r["kind"])? {
+            "ranged" => {
+                check(
+                    q["target"] == q["caster"]
+                        && q["free_hand"] == true
+                        && q.get("initial").is_none(),
+                )?;
+            }
             "cone" => {
                 check(
                     q["touch"] == true
@@ -130,8 +137,9 @@ impl Source<'_> {
             self.grant["dropped"] = Value::Null;
             return Ok(self.grant.clone());
         }
-        if r["kind"] == "attack" {
-            if later {
+        let ranged = r["kind"] == "ranged";
+        if r["kind"] == "attack" || ranged {
+            if later && !ranged {
                 check(
                     num(&e["turn"])? > num(&self.q["turn"])?
                         && e["from"] == self.grant["position"]
@@ -158,11 +166,24 @@ impl Source<'_> {
                 json!({"who":id,"hit":hit,"critical":critical,"position":self.grant["position"]});
             if hit {
                 let d = &r["pool"];
-                let n = actions::quantity(d, self.p, self.q)?
-                    .checked_mul(if critical { num(&r["critical"])? } else { 1 })
-                    .ok_or(InvalidRequest)?;
+                let n = if ranged {
+                    let level = num(&self.q["level"])?;
+                    check((1..=20).contains(&level))?;
+                    num((1..=level)
+                        .rev()
+                        .find_map(|i| d["tiers"].get(i.to_string()))
+                        .ok_or(InvalidArtifact)?)?
+                } else {
+                    actions::quantity(d, self.p, self.q)?
+                }
+                .checked_mul(if critical { num(&r["critical"])? } else { 1 })
+                .ok_or(InvalidRequest)?;
                 let raw = pool(&e["dice"], n, num(&d["sides"])?)?;
-                let modifier: i32 = unpack(&self.q["grant"]["casting_modifier"])?;
+                let modifier: i32 = if ranged {
+                    0
+                } else {
+                    unpack(&self.q["grant"]["casting_modifier"])?
+                };
                 let amount = (i64::from(raw) + i64::from(modifier)).max(0) as u32;
                 out["damage"] = impact(
                     self.life,

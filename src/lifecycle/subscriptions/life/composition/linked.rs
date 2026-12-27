@@ -1,6 +1,7 @@
 //! Source-owned contributions. Observations identify occurrences, never consequences.
 use super::*;
 mod granted;
+mod lighting;
 
 struct Source<'a> {
     life: &'a Life,
@@ -229,24 +230,46 @@ pub(super) fn resolve(
         grant: Value::Null,
         spent: Set::new(),
     };
-    let initial = state.start()?;
+    let permanent = p["duration"]["until_dispelled"] == true;
+    state.active |= permanent;
+    let initial = if terms["hit"].is_object() || terms["granted"].is_object() {
+        state.start()?
+    } else {
+        Value::Null
+    };
+    let mut lights = terms
+        .get("light")
+        .map(|rule| lighting::Scene::bind(q, p, rule))
+        .transpose()?;
     let mut trace = vec![];
     let mut turn = num(&q["turn"])?;
     let mut owner = caster;
     for event in list(&q["events"])? {
-        check(state.active && event["source"] == source && event["id"] != initial["attack"])?;
+        check(
+            (state.active || (lights.is_some() && event["kind"] == "sense"))
+                && event["source"] == source
+                && event["id"] != initial["attack"],
+        )?;
         let tick = cursor.observe(event)?;
         let at = num(&event["turn"])?;
         let next = key(&event["owner"])?;
         check(at > turn || (at == turn && owner == next))?;
         turn = at;
         owner = next;
-        if tick >= expiry {
-            check(event["kind"] == "elapse")?;
+        if !permanent && tick >= expiry {
             state.active = false;
-        } else {
-            trace.push(state.observe(event)?);
+            if event["kind"] == "elapse" {
+                continue;
+            }
+            check(lights.is_some() && event["kind"] == "sense")?;
         }
+        if let Some(scene) = &mut lights {
+            if let Some(v) = scene.apply(event, &mut state.active)? {
+                trace.push(v);
+                continue;
+            }
+        }
+        trace.push(state.observe(event)?);
     }
     let mut answer = json!({"source":source,"active":state.active,"expiry":expiry,"initial":initial,"trace":trace,"actors":state.actors});
     if terms.get("granted").is_some() {
@@ -261,6 +284,12 @@ pub(super) fn resolve(
     } else {
         Value::Null
     };
+    if permanent {
+        answer["expiry"] = Value::Null;
+    }
+    if let Some(scene) = lights {
+        answer["illumination"] = scene.result(state.active);
+    }
     answer["condition"] = condition;
     Ok(answer)
 }
