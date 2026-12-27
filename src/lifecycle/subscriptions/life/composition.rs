@@ -2,11 +2,11 @@
 //! Only compiled consequences run. No world access or submitted executable events.
 mod actions;
 mod activation;
+mod area;
 mod bindings;
 mod contributions;
 mod events;
 mod grant;
-#[cfg(test)]
 mod occupancy;
 mod outcomes;
 mod save_grant;
@@ -333,7 +333,9 @@ fn execute(
     q: &Value,
 ) -> Result<Value> {
     key(&q["caster"])?;
-    key(&q["target"])?;
+    if p["recipient"] != "area" {
+        key(&q["target"])?;
+    }
     let partial = !list(&p["held"])?.is_empty();
     let only = p["ports"] == json!({"activation":{}});
     check(!partial || only || q["components_only"] == true)?;
@@ -359,7 +361,15 @@ fn execute(
     }
     let ports = &p["ports"];
     let branch = ports.get("automatic").or_else(|| ports.get("save"));
-    let result = if let Some(b) = branch.filter(|b| b.get("contributions").is_some()) {
+    let result = if ports.get("area").is_some() {
+        check(
+            ports.as_object().is_some_and(|o| o.len() == 1)
+                && !partial
+                && p["recipient"] == "area"
+                && p["activation"].is_object(),
+        )?;
+        area::resolve(life, policy, p, q)?
+    } else if let Some(b) = branch.filter(|b| b.get("contributions").is_some()) {
         check(ports.as_object().is_some_and(|o| o.len() == 1) && !partial)?;
         contributions::resolve(policy, p, q, b)?
     } else if let Some(branch) = ports.get("automatic") {
