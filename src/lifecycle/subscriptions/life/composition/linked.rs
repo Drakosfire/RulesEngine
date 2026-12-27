@@ -1,8 +1,8 @@
 //! Source-owned contributions. Observations identify occurrences, never consequences.
 use super::*;
 mod granted;
-mod lighting;
 mod interaction;
+mod lighting;
 
 struct Source<'a> {
     life: &'a Life,

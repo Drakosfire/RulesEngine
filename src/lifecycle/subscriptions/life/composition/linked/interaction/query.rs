@@ -213,10 +213,10 @@ pub(super) fn resolve(
             }
         }
         sensed = true;
-        if r["sight"] == true || r["sensor"] == true || r.get("ethereal").is_some() || inspect {
-            if !visible(sources, s, item, actors)? {
-                continue;
-            }
+        let needs_sight =
+            r["sight"] == true || r["sensor"] == true || r.get("ethereal").is_some() || inspect;
+        if needs_sight && !visible(sources, s, item, actors)? {
+            continue;
         }
         eligible.push(item);
     }
