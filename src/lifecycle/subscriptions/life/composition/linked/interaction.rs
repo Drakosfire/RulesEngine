@@ -3,9 +3,10 @@
 use super::*;
 use std::collections::BTreeMap;
 mod boundary;
+mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
-    t.get("boundary").is_some()
+    t.get("boundary").is_some() || t.get("query").is_some() || t.get("protection").is_some()
 }
 
 struct Origin<'a> {
@@ -75,6 +76,7 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     if terms.get("boundary").is_some() {
         origin.place(input, actors, base)?;
     }
+    query::bind(&mut origin, input, actors)?;
     Ok(origin)
 }
 
@@ -87,6 +89,7 @@ pub(super) fn resolve(
 ) -> Result<Value> {
     let primary = bind(p, q, expiry, &q["actors"])?;
     let id = primary.id;
+    let instant = primary.terms["query"]["instant"] == true;
     let initial = primary.data.clone();
     let mut sources = Sources::from([(id, primary)]);
     let mut turn = num(&q["turn"])?;
@@ -107,6 +110,16 @@ pub(super) fn resolve(
             check(field.live && sources.insert(field.id, field).is_none())?;
         }
     }
+    let mut spent = Set::new();
+    if instant {
+        let events = list(&q["events"])?;
+        check(
+            events.len() == 1
+                && events[0]["kind"] == "query"
+                && events[0]["source"] == id
+                && events[0]["tick"] == q["start"],
+        )?;
+    }
     let mut trace = Vec::new();
     for e in list(&q["events"])? {
         let tick = cursor.observe(e)?;
@@ -116,16 +129,21 @@ pub(super) fn resolve(
         turn = at;
         owner = next;
         for field in sources.values_mut() {
-            field.live &= tick < field.expiry;
+            field.live &= tick < field.expiry || (instant && field.id == id);
         }
         let src = key(&e["source"])?;
         check(sources.contains_key(src))?;
         let outcome = match key(&e["kind"])? {
+            "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
+            "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
             "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
             "elapse" => json!({"effective":sources[src].effective()}),
             _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
         };
         trace.push(outcome);
+    }
+    if instant {
+        sources.get_mut(id).ok_or(InvalidRequest)?.live = false;
     }
     let states: BTreeMap<_, _> = sources
         .values()
