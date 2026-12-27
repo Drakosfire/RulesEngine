@@ -7,6 +7,7 @@ mod bindings;
 mod contributions;
 mod events;
 mod grant;
+mod linked;
 mod occupancy;
 mod outcomes;
 mod save_grant;
@@ -361,7 +362,14 @@ fn execute(
     }
     let ports = &p["ports"];
     let branch = ports.get("automatic").or_else(|| ports.get("save"));
-    let result = if ports.get("area").is_some() {
+    let result = if let Some(terms) = ports.get("subscriptions") {
+        check(
+            !partial
+                && p["activation"].is_object()
+                && ports.as_object().is_some_and(|o| o.len() == 1),
+        )?;
+        linked::resolve(life, policy, p, q, terms)?
+    } else if ports.get("area").is_some() {
         check(
             ports.as_object().is_some_and(|o| o.len() == 1)
                 && !partial
