@@ -1,5 +1,6 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
+mod actions;
 mod grant;
 mod outcomes;
 mod save_grant;
@@ -395,7 +396,8 @@ fn execute(
     );
     let partial = p["held"].as_array().is_some_and(|holds| !holds.is_empty());
     check(!partial || q["components_only"] == true)?;
-    if !save_grant {
+    let action = p["steps"][0]["op"] == "linked_action";
+    if !save_grant && !action {
         range(p, q)?;
     }
     let price = payment(pin, id, p, q)?;
@@ -406,7 +408,9 @@ fn execute(
             Some(true) => check(q["context"] == price["context"])?,
         }
     }
-    let result = if save_grant {
+    let result = if action {
+        actions::resolve(life, policy, p, q)?
+    } else if save_grant {
         let mut actors = q["actors"].clone();
         save_grant::evaluate(p, q, |id, term, amount| {
             impact(life, policy, &mut actors[id], id, term, amount, false)

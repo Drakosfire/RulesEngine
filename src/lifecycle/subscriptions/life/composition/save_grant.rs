@@ -69,6 +69,15 @@ pub(super) fn evaluate(
     mut apply: impl FnMut(&str, &Value, u32) -> Result<Value>,
 ) -> Result<Value> {
     let ports = outcomes::ports(p)?;
+    evaluate_terms(p, q, &ports, |who, d, n, _| apply(who, d, n))
+}
+
+pub(super) fn evaluate_terms(
+    p: &Value,
+    q: &Value,
+    ports: &Value,
+    mut apply: impl FnMut(&str, &Value, u32, bool) -> Result<Value>,
+) -> Result<Value> {
     let step = &ports["entry"];
     let grant = &ports["grant"];
     let damage = &ports["pool"];
@@ -101,7 +110,7 @@ pub(super) fn evaluate(
     // Settle all initial saves before running either consequence.
     for row in rows {
         let who = key(&row["actor"])?;
-        if p["steps"][0]["op"] == "linked_save" {
+        if p["steps"][0]["op"] != "save_grant" && grant["conditions"].is_null() {
             check(row.as_object().is_some_and(|fields| {
                 fields.keys().all(|k| {
                     matches!(
@@ -151,14 +160,16 @@ pub(super) fn evaluate(
     if damage.is_object() {
         let total = outcomes::roll(p, q, damage, &q["damage"])?;
         for (who, result) in &applied {
-            let amount = if result["success"] == true {
+            let amount = if result["success"] == true && damage["divisor"].is_null() {
+                0
+            } else if result["success"] == true {
                 total
                     .checked_div(num(&damage["divisor"])?)
                     .ok_or(InvalidArtifact)?
             } else {
                 total
             };
-            impacts.push(apply(who, damage, amount)?);
+            impacts.push(apply(who, damage, amount, result["success"] != true)?);
         }
     } else {
         check(q.get("damage").is_none())?;
@@ -213,7 +224,7 @@ pub(super) fn evaluate(
                     }
                 } else if repeat {
                     let n = outcomes::roll(p, q, damage, &e["damage"])?;
-                    impacts.push(apply(who, damage, n)?);
+                    impacts.push(apply(who, damage, n, true)?);
                 }
                 json!({"success":success})
             }

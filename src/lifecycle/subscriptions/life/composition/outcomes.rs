@@ -46,15 +46,21 @@ pub(super) fn recipients(p: &Value, q: &Value, entry: &Value) -> Result<()> {
                 )?;
             }
         }
-        "sphere" | "cone" => {
+        "sphere" | "cone" | "center" => {
             // Host attests the complete set, including geometric exclusions.
             let area = &q["area"];
             let members = list(&area["members"])?;
-            check(
-                area["kind"] == s["kind"]
-                    && members.len() == rows.len()
-                    && num(&area["origin_distance"])? <= num(&p["feet"])?,
-            )?;
+            if s["kind"] == "center" {
+                check(
+                    area["center"] == q["target"]
+                        && rows
+                            .iter()
+                            .any(|row| row["actor"] == q["target"] && row["distance"] == 0),
+                )?;
+            } else {
+                check(num(&area["origin_distance"])? <= num(&p["feet"])?)?;
+            }
+            check(area["kind"] == s["kind"] && members.len() == rows.len())?;
             let mut ids = Set::new();
             for row in rows {
                 let id = key(&row["actor"])?;

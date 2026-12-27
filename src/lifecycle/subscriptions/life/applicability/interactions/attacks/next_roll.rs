@@ -11,7 +11,7 @@ struct Active {
     program: String,
 }
 
-pub(super) struct Modifier {
+pub(crate) struct Modifier {
     id: String,
     target: String,
     incoming: bool,
@@ -71,7 +71,7 @@ pub(super) fn pending(
 
 // All eligible instances see the same roll, including opposed sources.
 // Spending is exposed only on a completed proposal, never on a question.
-pub(super) fn apply(
+pub(crate) fn apply(
     active: &mut Vec<Modifier>,
     actor: &str,
     target: &str,
@@ -91,4 +91,17 @@ pub(super) fn apply(
         false
     });
     spent
+}
+
+#[cfg(feature = "controls")]
+pub(crate) fn instance(id: &str, target: &str, term: &Value) -> Result<Modifier> {
+    let incoming = term["role"] == "defender";
+    if !valid_roll(term, incoming) {
+        return Err(InvalidArtifact);
+    }
+    Ok(Modifier {
+        id: id.into(),
+        target: target.into(),
+        incoming,
+    })
 }
