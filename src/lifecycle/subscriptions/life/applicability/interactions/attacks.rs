@@ -67,7 +67,7 @@ fn hit_effect(
     Ok(hit.then(|| json!({"source":caster,"target":target,"action":action,"change":term})))
 }
 
-mod next_roll;
+pub(crate) mod next_roll;
 pub(super) use next_roll::valid_roll;
 use settlement::Impact;
 
