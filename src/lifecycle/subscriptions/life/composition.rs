@@ -72,11 +72,13 @@ pub fn batch(life: &Life, policy: &Policy, pin: &str, b: &Value) -> Result<Value
     for q in cases {
         let id = key(&q["action"])?;
         let spec = b["programs"].get(id).ok_or(InvalidArtifact)?;
-        results.push(match execute(life, policy, pin, id, spec, q, &b["programs"]) {
-            Ok(v) => v,
-            Err(InvalidRequest) => json!({"status":"hold"}),
-            Err(e) => return Err(e),
-        });
+        results.push(
+            match execute(life, policy, pin, id, spec, q, &b["programs"]) {
+                Ok(v) => v,
+                Err(InvalidRequest) => json!({"status":"hold"}),
+                Err(e) => return Err(e),
+            },
+        );
     }
     Ok(Value::Array(results))
 }
