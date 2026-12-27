@@ -2,7 +2,7 @@
 //! A simultaneous pool is rolled once before visiting any occupants.
 use super::*;
 
-fn watches(step: &Value, event: &str) -> Result<bool> {
+pub(super) fn watches(step: &Value, event: &str) -> Result<bool> {
     Ok(list(&step["when"])?
         .iter()
         .any(|k| k == event || (k == "entry" && event == "first_entry")))
@@ -94,7 +94,9 @@ impl Area<'_> {
                 false
             };
             let pool = &s["pool"];
-            let raw = if event == Some("initial") && s["shared"] == true {
+            let raw = if (event == Some("initial") && s["shared"] == true)
+                || (event == Some("crossing") && self.shared.contains_key(id))
+            {
                 check(answer.get("damage").is_none())?;
                 *self.shared.get(id).ok_or(InvalidRequest)?
             } else {

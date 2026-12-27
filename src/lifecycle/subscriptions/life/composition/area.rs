@@ -4,6 +4,7 @@ use super::*;
 use occupancy::Occupancy;
 use std::collections::BTreeMap;
 mod exposure;
+mod motion;
 mod observe;
 mod subscriptions;
 
@@ -79,6 +80,7 @@ impl Area<'_> {
         let kind = key(&e["kind"])?;
         let turn = self.clock.turn;
         let occurrence = self.clock.observe(e)?;
+        let moved = self.motion(e, turn)?;
         if self.clock.turn != turn && self.terms["save"]["grant"]["until"] == "end_of_current_turn"
         {
             self.grant.clear();
@@ -102,6 +104,9 @@ impl Area<'_> {
             _ => {}
         }
         let mut result = self.expose(who, occurrence, e)?;
+        if let Some(receipt) = moved {
+            result["motion"] = receipt;
+        }
         if self.upkeep && self.actors[self.caster]["focus"] != self.q["cast"] {
             self.release();
         }
@@ -186,7 +191,18 @@ pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Res
     check(p["duration"]["concentration"] == p["concentration"] && num(&q["grant"]["dc"])? > 0)?;
     let caster = key(&q["caster"])?;
     let t = &p["ports"]["area"];
-    actions::fields(t, &["shape", "passive", "save", "travel", "subscriptions"])?;
+    actions::fields(
+        t,
+        &[
+            "shape",
+            "passive",
+            "save",
+            "travel",
+            "subscriptions",
+            "motion",
+        ],
+    )?;
+    motion::validate(t)?;
     let bound = shape(p, q, &t["shape"])?;
     let clock = Occupancy::new(
         num(&q["start"])?,
