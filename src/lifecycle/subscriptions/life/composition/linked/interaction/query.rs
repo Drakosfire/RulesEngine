@@ -187,7 +187,11 @@ pub(super) fn resolve(
     let mut seen = Set::new();
     let mut eligible = Vec::new();
     let mut sensed = false;
-    for item in list(&e["observations"])? {
+    let observations = list(&e["observations"])?
+        .iter()
+        .map(|item| appearance::reported(sources, item, r, s.caster))
+        .collect::<Result<Vec<_>>>()?;
+    for item in &observations {
         check(seen.insert(key(&item["id"])?))?;
         if let Some(radius) = r.get("radius") {
             if num(&item["feet"])? > num(radius)? {

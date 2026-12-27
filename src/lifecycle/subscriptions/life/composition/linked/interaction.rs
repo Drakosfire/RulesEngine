@@ -2,11 +2,16 @@
 //! Terms come only from the pinned batch, never from a submitted event.
 use super::*;
 use std::collections::BTreeMap;
+mod appearance;
 mod boundary;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
-    t.get("boundary").is_some() || t.get("query").is_some() || t.get("protection").is_some()
+    t.get("appearance").is_some()
+        || t.get("report").is_some()
+        || t.get("boundary").is_some()
+        || t.get("query").is_some()
+        || t.get("protection").is_some()
 }
 
 struct Origin<'a> {
@@ -17,6 +22,8 @@ struct Origin<'a> {
     level: u32,
     live: bool,
     muted: Set<String>,
+    learned: Set<String>,
+    permanent: bool,
     data: Value,
 }
 
@@ -36,6 +43,10 @@ impl Origin<'_> {
                 } else {
                     self.muted.remove(by)
                 })?;
+            }
+            "focus_lost" => {
+                check(e["actor"] == self.caster && self.data["focus"] == true)?;
+                self.live = false;
             }
             "end" => self.live = false,
             _ => return self.boundary_change(e),
@@ -71,12 +82,15 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
         level: slot.max(base),
         live: true,
         muted: Set::new(),
+        learned: Set::new(),
+        permanent: false,
         data: json!({}),
     };
     if terms.get("boundary").is_some() {
         origin.place(input, actors, base)?;
     }
     query::bind(&mut origin, input, actors)?;
+    appearance::bind(&mut origin, input, actors)?;
     Ok(origin)
 }
 
@@ -101,13 +115,13 @@ pub(super) fn resolve(
             let until = began
                 .checked_add(num(&rule["duration"]["rounds"])?)
                 .ok_or(InvalidRequest)?;
-            check(
-                began <= num(&q["start"])?
-                    && num(&q["start"])? < until
-                    && other["revision"] == q["revision"],
-            )?;
+            check(began <= num(&q["start"])? && other["revision"] == q["revision"])?;
             let field = bind(rule, other, until, &q["actors"])?;
-            check(field.live && sources.insert(field.id, field).is_none())?;
+            check(
+                (field.permanent || num(&q["start"])? < until)
+                    && field.live
+                    && sources.insert(field.id, field).is_none(),
+            )?;
         }
     }
     let mut spent = Set::new();
@@ -129,13 +143,22 @@ pub(super) fn resolve(
         turn = at;
         owner = next;
         for field in sources.values_mut() {
-            field.live &= tick < field.expiry || (instant && field.id == id);
+            field.live &= field.permanent || tick < field.expiry || (instant && field.id == id);
         }
         let src = key(&e["source"])?;
         check(sources.contains_key(src))?;
         let outcome = match key(&e["kind"])? {
             "query" | "inspect" => query::resolve(&sources, e, &q["actors"], &mut spent)?,
             "move_sensor" => query::relocate(&mut sources, e, &mut spent)?,
+            "perceive" | "study" | "contact" | "move_image" | "sound" => {
+                appearance::observe(&mut sources, e, &q["actors"], &mut spent)?
+            }
+            "recast" if sources[src].terms["appearance"]["recast"] == true => {
+                let o = sources.get_mut(src).ok_or(InvalidRequest)?;
+                check(e["actor"] == o.caster && o.live)?;
+                o.live = false;
+                json!({"active":false})
+            }
             "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
             "elapse" => json!({"effective":sources[src].effective()}),
             _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
@@ -150,12 +173,12 @@ pub(super) fn resolve(
         .map(|s| {
             (
                 s.id,
-                json!({"active":s.live,"effective":s.effective(),"expiry":s.expiry,"state":s.data}),
+                json!({"active":s.live,"effective":s.effective(),"expiry":(!s.permanent).then_some(s.expiry),"state":s.data}),
             )
         })
         .collect();
     Ok(
-        json!({"source":id,"active":sources[id].live,"initial":initial,"expiry":expiry,"sources":states,"trace":trace}),
+        json!({"source":id,"active":sources[id].live,"initial":initial,"expiry":(!sources[id].permanent).then_some(expiry),"sources":states,"trace":trace}),
     )
 }
 
