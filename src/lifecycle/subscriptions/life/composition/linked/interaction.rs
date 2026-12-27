@@ -10,6 +10,7 @@ mod control;
 mod enclosure;
 mod entity;
 mod movement;
+pub(in super::super) mod offer;
 mod query;
 
 pub(super) fn applies(t: &Value) -> bool {
