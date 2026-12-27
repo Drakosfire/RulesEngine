@@ -1,0 +1,167 @@
+//! Independent active sources contribute permissions to one observation.
+//! Terms come only from the pinned batch, never from a submitted event.
+use super::*;
+use std::collections::BTreeMap;
+mod boundary;
+
+pub(super) fn applies(t: &Value) -> bool {
+    t.get("boundary").is_some()
+}
+
+struct Origin<'a> {
+    id: &'a str,
+    caster: &'a str,
+    terms: &'a Value,
+    expiry: u32,
+    level: u32,
+    live: bool,
+    muted: Set<String>,
+    data: Value,
+}
+
+impl Origin<'_> {
+    fn effective(&self) -> bool {
+        self.live && self.muted.is_empty()
+    }
+
+    fn change(&mut self, e: &Value) -> Result<Value> {
+        check(self.live)?;
+        match key(&e["kind"])? {
+            "suppress" | "restore" => {
+                let by = key(&e["by"])?;
+                check(by != self.id)?;
+                check(if e["kind"] == "suppress" {
+                    self.muted.insert(by.into())
+                } else {
+                    self.muted.remove(by)
+                })?;
+            }
+            "end" => self.live = false,
+            _ => return self.boundary_change(e),
+        }
+        Ok(json!({"effective":self.effective()}))
+    }
+}
+
+type Sources<'a> = BTreeMap<&'a str, Origin<'a>>;
+
+fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Result<Origin<'a>> {
+    let id = key(&input["cast"])?;
+    let caster = key(&input["caster"])?;
+    let terms = &p["ports"]["subscriptions"];
+    let slot = num(&input["slot"])?;
+    let base = num(&p["level"])?;
+    check(
+        applies(terms)
+            && list(&p["held"])?.is_empty()
+            && actors[caster].is_object()
+            && slot <= 9
+            && (if slot == 0 {
+                base == 0 || p["activation"]["ritual"].is_object()
+            } else {
+                base > 0 && slot >= base
+            }),
+    )?;
+    let mut origin = Origin {
+        id,
+        caster,
+        terms,
+        expiry,
+        level: slot.max(base),
+        live: true,
+        muted: Set::new(),
+        data: json!({}),
+    };
+    if terms.get("boundary").is_some() {
+        origin.place(input, actors, base)?;
+    }
+    Ok(origin)
+}
+
+pub(super) fn resolve(
+    programs: &Value,
+    p: &Value,
+    q: &Value,
+    mut cursor: events::Cursor,
+    expiry: u32,
+) -> Result<Value> {
+    let primary = bind(p, q, expiry, &q["actors"])?;
+    let id = primary.id;
+    let initial = primary.data.clone();
+    let mut sources = Sources::from([(id, primary)]);
+    let mut turn = num(&q["turn"])?;
+    let mut owner = key(&q["caster"])?;
+    if let Some(others) = q.get("sources") {
+        for other in list(others)? {
+            let rule = programs.get(key(&other["action"])?).ok_or(InvalidRequest)?;
+            let began = num(&other["start"])?;
+            let until = began
+                .checked_add(num(&rule["duration"]["rounds"])?)
+                .ok_or(InvalidRequest)?;
+            check(
+                began <= num(&q["start"])?
+                    && num(&q["start"])? < until
+                    && other["revision"] == q["revision"],
+            )?;
+            let field = bind(rule, other, until, &q["actors"])?;
+            check(field.live && sources.insert(field.id, field).is_none())?;
+        }
+    }
+    let mut trace = Vec::new();
+    for e in list(&q["events"])? {
+        let tick = cursor.observe(e)?;
+        let at = num(&e["turn"])?;
+        let next = key(&e["owner"])?;
+        check(q["actors"][next].is_object() && (at > turn || (at == turn && owner == next)))?;
+        turn = at;
+        owner = next;
+        for field in sources.values_mut() {
+            field.live &= tick < field.expiry;
+        }
+        let src = key(&e["source"])?;
+        check(sources.contains_key(src))?;
+        let outcome = match key(&e["kind"])? {
+            "attempt" | "occurred" => boundary::resolve(&mut sources, e, &q["actors"])?,
+            "elapse" => json!({"effective":sources[src].effective()}),
+            _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
+        };
+        trace.push(outcome);
+    }
+    let states: BTreeMap<_, _> = sources
+        .values()
+        .map(|s| {
+            (
+                s.id,
+                json!({"active":s.live,"effective":s.effective(),"expiry":s.expiry,"state":s.data}),
+            )
+        })
+        .collect();
+    Ok(
+        json!({"source":id,"active":sources[id].live,"initial":initial,"expiry":expiry,"sources":states,"trace":trace}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn simultaneous_sources_keep_independent_lifetimes() {
+        let p = json!({"level":1,"held":[],"duration":{"rounds":4},"ports":{"subscriptions":{"boundary":{
+            "filters":[{"channels":["physical"],"scope":"crossing"}],"range":0,"radius":5,"mobile":false
+        }}}});
+        let programs = json!({"a":p});
+        let stored = json!({"action":"a","revision":1,"start":0,"cast":"second","slot":1,"caster":"c","placement":{"distance":0}});
+        let route = json!({"from":false,"to":true,"crosses":true});
+        let event = json!({"kind":"attempt","owner":"c","turn":0,"tick":2,"channel":"physical","subject":"c","paths":{"first":route,"second":route},"source":"first"});
+        let mut q = json!({"actors":{"c":{}},"turn":0,"start":2,"caster":"c","cast":"first","revision":1,"slot":1,"placement":{"distance":0},"sources":[stored],"events":[event,event]});
+        q["events"][0]["id"] = json!("a");
+        q["events"][1]["id"] = json!("b");
+        q["events"][1]["tick"] = json!(4);
+        let run = |q: &Value| resolve(&programs, &p, q, events::Cursor::new(2), 6);
+        let v = run(&q).unwrap();
+        assert_eq!(v["trace"][0]["denied_by"], json!(["first", "second"]));
+        assert_eq!(v["trace"][1]["denied_by"], json!(["first"]));
+        q["events"][0]["paths"]["second"] = Value::Null;
+        assert!(run(&q).is_err());
+    }
+}

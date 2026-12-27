@@ -72,7 +72,7 @@ pub fn batch(life: &Life, policy: &Policy, pin: &str, b: &Value) -> Result<Value
     for q in cases {
         let id = key(&q["action"])?;
         let spec = b["programs"].get(id).ok_or(InvalidArtifact)?;
-        results.push(match execute(life, policy, pin, id, spec, q) {
+        results.push(match execute(life, policy, pin, id, spec, q, &b["programs"]) {
             Ok(v) => v,
             Err(InvalidRequest) => json!({"status":"hold"}),
             Err(e) => return Err(e),
@@ -332,6 +332,7 @@ fn execute(
     id: &str,
     p: &Value,
     q: &Value,
+    programs: &Value,
 ) -> Result<Value> {
     key(&q["caster"])?;
     if p["recipient"] != "area" {
@@ -368,7 +369,7 @@ fn execute(
                 && p["activation"].is_object()
                 && ports.as_object().is_some_and(|o| o.len() == 1),
         )?;
-        linked::resolve(life, policy, p, q, terms)?
+        linked::resolve(life, policy, p, q, terms, programs)?
     } else if ports.get("area").is_some() {
         check(
             ports.as_object().is_some_and(|o| o.len() == 1)

@@ -2,6 +2,7 @@
 use super::*;
 mod granted;
 mod lighting;
+mod interaction;
 
 struct Source<'a> {
     life: &'a Life,
@@ -210,6 +211,7 @@ pub(super) fn resolve(
     p: &Value,
     q: &Value,
     terms: &Value,
+    programs: &Value,
 ) -> Result<Value> {
     let source = key(&q["cast"])?;
     let caster = key(&q["caster"])?;
@@ -219,6 +221,9 @@ pub(super) fn resolve(
     let expiry = start
         .checked_add(granted::duration(p, q, terms)?)
         .ok_or(InvalidRequest)?;
+    if interaction::applies(terms) {
+        return interaction::resolve(programs, p, q, cursor, expiry);
+    }
     let mut state = Source {
         life,
         policy,
