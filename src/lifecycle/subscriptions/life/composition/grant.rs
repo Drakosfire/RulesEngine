@@ -41,7 +41,7 @@ pub(super) fn resolve(p: &Value, q: &Value) -> Result<Value> {
         .checked_add(num(&p["duration"]["rounds"])?)
         .ok_or(InvalidRequest)?;
     let mut seen = Set::new();
-    let grant = &p["steps"][0];
+    let grant = &p["ports"]["automatic"]["grant"];
     let mut after = Set::new();
     if let Some(release) = p.get("release") {
         check(release["scope"] == "cast" && release["timing"] == "after")?;
@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     #[test]
     fn release_follows_event_and_only_removes_this_source() {
-        let p = json!({"steps":[{"op":"grant","outgoing":"plus"}],"duration":{"rounds":3},
+        let p = json!({"ports":{"automatic":{"grant":{"outgoing":"plus"}}},"duration":{"rounds":3},
       "release":{"timing":"after","scope":"cast","events":["casts_spell"]},
       "capacity":{"base_slot":1,"base_targets":1,"extra_targets_per_slot":1}});
         let mut q = json!({"target":"x","caster":"z","cast":"g","start":0,"slot":2,"independent":[],

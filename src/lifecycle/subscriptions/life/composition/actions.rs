@@ -12,7 +12,7 @@ struct Cast<'a> {
     modifiers: Vec<next_roll::Modifier>,
 }
 
-fn quantity(term: &Value, p: &Value, q: &Value) -> Result<u32> {
+pub(super) fn quantity(term: &Value, p: &Value, q: &Value) -> Result<u32> {
     let n = num(&term["count"])?;
     let Some(raw) = term.get("growth") else {
         return Ok(n);
@@ -26,7 +26,7 @@ fn quantity(term: &Value, p: &Value, q: &Value) -> Result<u32> {
     growth.quantity(n, &basis)
 }
 
-fn fields(value: &Value, allowed: &[&str]) -> Result<()> {
+pub(super) fn fields(value: &Value, allowed: &[&str]) -> Result<()> {
     check(
         value
             .as_object()
@@ -267,16 +267,57 @@ impl Cast<'_> {
     }
 }
 
-pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Result<Value> {
-    let ports = &p["steps"][0]["ports"];
+pub(super) fn validate(ports: &Value) -> Result<(bool, bool)> {
     fields(ports, &["attack", "save", "after", "repeat"])?;
     let attack = ports["attack"].is_object();
     let save = ports["save"].is_object();
-    check(
-        (attack || save)
-            && (attack && save) == (ports["after"] == "attack_resolved")
-            && list(&p["steps"])?.len() == 1,
-    )?;
+    check((attack || save) && (attack && save) == (ports["after"] == "attack_resolved"))?;
+    if attack {
+        check(ports["attack"]["entry"].is_object() && ports["attack"]["pool"].is_object())?;
+        fields(
+            &ports["attack"],
+            &["entry", "pool", "next", "recover", "roll"],
+        )?;
+    }
+    if save {
+        let b = &ports["save"];
+        fields(
+            b,
+            &[
+                "entry",
+                "grant",
+                "retry",
+                "audience",
+                "pool",
+                "on_repeat_failure",
+                "recover",
+                "next",
+            ],
+        )?;
+        fields(&b["entry"], &["ability", "subject", "scope"])?;
+        if !b["pool"].is_null() {
+            fields(&b["pool"], &["count", "sides", "kind", "growth", "divisor"])?;
+        }
+        check(b["grant"].is_object() || b["pool"].is_object())?;
+        check(b["pool"].is_object() || (b.get("recover").is_none() && b.get("next").is_none()))?;
+        check(
+            b.get("retry").is_none() || b["grant"].is_object() && b["retry"]["event"] == "turn_end",
+        )?;
+        check(
+            b.get("on_repeat_failure").is_none()
+                || b["on_repeat_failure"] == "pool"
+                    && b["retry"].is_object()
+                    && b["pool"].is_object(),
+        )?;
+    }
+    check(ports.get("repeat").is_none() || attack && !save)?;
+    check(ports.get("after").is_some() == (attack && save))?;
+    Ok((attack, save))
+}
+
+pub(super) fn resolve(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Result<Value> {
+    let ports = &p["ports"];
+    let (attack, save) = validate(ports)?;
     let mut cast = Cast {
         life,
         policy,

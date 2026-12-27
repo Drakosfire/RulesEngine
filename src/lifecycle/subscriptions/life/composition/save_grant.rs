@@ -63,15 +63,6 @@ fn consequence(active: &BTreeMap<&str, &str>, step: &Value, e: &Value) -> Result
     Ok(json!({"mode":mode}))
 }
 
-pub(super) fn evaluate(
-    p: &Value,
-    q: &Value,
-    mut apply: impl FnMut(&str, &Value, u32) -> Result<Value>,
-) -> Result<Value> {
-    let ports = outcomes::ports(p)?;
-    evaluate_terms(p, q, &ports, |who, d, n, _| apply(who, d, n))
-}
-
 pub(super) fn evaluate_terms(
     p: &Value,
     q: &Value,
@@ -110,7 +101,7 @@ pub(super) fn evaluate_terms(
     // Settle all initial saves before running either consequence.
     for row in rows {
         let who = key(&row["actor"])?;
-        if p["steps"][0]["op"] != "save_grant" && grant["conditions"].is_null() {
+        if grant["conditions"].is_null() {
             check(row.as_object().is_some_and(|fields| {
                 fields.keys().all(|k| {
                     matches!(
@@ -142,7 +133,24 @@ pub(super) fn evaluate_terms(
         check(!other.contains(source) && other.iter().all(|id| !id.trim().is_empty()))?;
         independent.insert(who, other);
         let immune: Set<String> = unpack(&row["immunities"])?;
-        let passed = save(step, dc, &row["roll"])?;
+        let roll = &row["roll"];
+        let passed = if let Some(total) = roll.get("total") {
+            // The prior host may supply an adjudicated total instead of faces.
+            check(
+                matches!(
+                    step["subject"]["kind"].as_str(),
+                    Some("event_source" | "center")
+                ) && roll.as_object().is_some_and(|r| r.len() == 2),
+            )?;
+            saved(
+                &roll["ability"],
+                &step["ability"],
+                i64::from(unpack::<i32>(total)?),
+                dc,
+            )?
+        } else {
+            save(step, dc, roll)?
+        };
         let blocked = choice.is_some_and(|id| {
             (grant["conditions"].is_object() || term["name"].is_string()) && immune.contains(id)
         });
@@ -267,13 +275,13 @@ pub(super) fn evaluate_terms(
 mod tests {
     use super::*;
     fn resolve(p: &Value, q: &Value) -> Result<Value> {
-        evaluate(p, q, |_, _, _| panic!("no pool"))
+        evaluate_terms(p, q, &p["ports"]["save"], |_, _, _, _| panic!("no pool"))
     }
     #[test]
     fn fixed_and_maintained_use_the_same_grant() {
         let mut p = json!({"feet":60,"duration":{"rounds":2},"concentration":false,
-            "steps":[{"ability":"Wisdom","visible_required":false,
-            "conditions":{"x":{"lost":"hearing","attack_roll_modifiers":[]}}}]});
+            "ports":{"save":{"entry":{"ability":"Wisdom","subject":{"kind":"selected","visible":false}},
+            "grant":{"clock":{"rounds":2},"conditions":{"x":{"lost":"hearing","attack_roll_modifiers":[]}}}}}});
         let mut q = json!({"cast":"g","caster":"a","target":"b","concentration":"old","start":0,
             "grant":{"dc":14},"actors":{"b":{"state":{"target":"b"}}},
             "selected":[{"actor":"b","choice":"x","distance":50,"immunities":[],"independent":[],
@@ -294,24 +302,24 @@ mod tests {
 
     #[test]
     fn blind_immunity_cannot_cancel_the_pool() {
-        let mut p = json!({"feet":60,"concentration":false,"level":1,"steps":[{"op":"linked_save","ports":{
+        let mut p = json!({"feet":60,"concentration":false,"level":1,"ports":{"save":{
             "entry":{"ability":"Wisdom","subject":{"kind":"single","visible":true}},
-            "pool":{"count":1,"sides":6,"growth":0,"divisor":2},
-            "grant":{"definition":{"name":"condition","id":"x"},"clock":{"rounds":2}}}}]});
+            "pool":{"count":1,"sides":6,"growth":{"basis":"fixed","base":1},"divisor":2},
+            "grant":{"definition":{"name":"condition","id":"x"},"clock":{"rounds":2}}}}});
         let mut q = json!({"cast":"g","caster":"a","target":"b","start":0,"slot":1,"damage":[5],
             "grant":{"dc":14},"actors":{"b":{"state":{"target":"b"}}},
             "selected":[{"actor":"b","distance":50,"visible":true,"immunities":["x"],"independent":[],
             "roll":{"ability":"Wisdom","face":12,"modifier":1}}],"events":[]});
-        let apply = |_: &str, _: &Value, n| Ok(json!(n));
-        let r = evaluate(&p, &q, apply).unwrap();
+        let apply = |_: &str, _: &Value, n, _| Ok(json!(n));
+        let r = evaluate_terms(&p, &q, &p["ports"]["save"], apply).unwrap();
         assert_eq!(r["impacts"], json!([5]));
         assert_eq!(r["active"], json!({}));
         q["selected"][0]["immunities"] = json!([]);
-        assert_eq!(evaluate(&p, &q, apply).unwrap()["active"]["b"], "x");
-        p["steps"][0]["ports"]
-            .as_object_mut()
-            .unwrap()
-            .remove("pool");
+        assert_eq!(
+            evaluate_terms(&p, &q, &p["ports"]["save"], apply).unwrap()["active"]["b"],
+            "x"
+        );
+        p["ports"]["save"].as_object_mut().unwrap().remove("pool");
         assert!(resolve(&p, &q).is_err());
         q.as_object_mut().unwrap().remove("damage");
         assert_eq!(resolve(&p, &q).unwrap()["active"]["b"], "x");
