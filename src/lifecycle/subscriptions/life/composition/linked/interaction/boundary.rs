@@ -171,7 +171,9 @@ pub(super) fn denied(
 ) -> Result<Vec<String>> {
     let mut blocked = vec![];
     for src in sources.values() {
-        if src.blocks(e, actors, channel, level)? {
+        if src.blocks(e, actors, channel, level)?
+            || enclosure::blocks(sources, src, e, actors, channel)?
+        {
             blocked.push(src.id.to_owned());
         }
     }
@@ -188,6 +190,11 @@ pub(super) fn resolve(sources: &mut Sources, e: &Value, actors: &Value) -> Resul
         }
         "physical" | "reach" | "ethereal" | "sight" | "sound" | "sensor" | "teleport"
         | "planar" => None,
+        "possession" | "Charmed" | "Frightened" | "matter"
+            if sources.values().any(|s| s.terms["enclosure"].is_object()) =>
+        {
+            None
+        }
         _ => return Err(InvalidRequest),
     };
     key(&e["subject"])?;
@@ -214,7 +221,15 @@ pub(super) fn resolve(sources: &mut Sources, e: &Value, actors: &Value) -> Resul
         blocked.sort();
     }
     if e["kind"] == "attempt" {
-        return Ok(json!({"allowed":blocked.is_empty(),"denied_by":blocked}));
+        let mut out = json!({"allowed":blocked.is_empty(),"denied_by":blocked});
+        if matches!(channel, "teleport" | "planar")
+            && blocked
+                .iter()
+                .any(|k| sources[k.as_str()].terms["enclosure"]["waste"] == true)
+        {
+            out["wasted"] = json!(true);
+        }
+        return Ok(out);
     }
     // A movement of the origin can force a crossing and end that
     // origin. Never turn an ordinary denied intent into a committed move.
