@@ -2,6 +2,7 @@
 //! Only compiled consequences run. No world access or submitted executable events.
 mod actions;
 mod bindings;
+mod contributions;
 mod events;
 mod grant;
 mod outcomes;
@@ -91,7 +92,7 @@ fn payment(pin: &str, id: &str, p: &Value, q: &Value) -> Result<Value> {
             && q["eligible"] == true,
     )?;
     if p["price"] == 0 {
-        check(slot == 0 && grant["usage"] == "cantrip")?;
+        check(slot == 0 && grant["usage"] == "cantrip" && p.get("material").is_none())?;
         return Ok(json!({"spent":0}));
     }
     check(grant["usage"] == "spell_slots" && p["price"] == 1)?;
@@ -124,6 +125,17 @@ fn payment(pin: &str, id: &str, p: &Value, q: &Value) -> Result<Value> {
             .find(|v| v["level"] == slot)
             .ok_or(InvalidRequest)?;
         price["remaining"] = json!(num(&ch["remaining"])? - 1);
+    }
+    if let Some(material) = p.get("material") {
+        let item = &q["material"];
+        check(
+            material["consume"] == true
+                && item["owner"] == q["caster"]
+                && item["eligible"] == true
+                && num(&item["gp"])? >= num(&material["minimum_gp"])?
+                && item["revision"] == q["revision"],
+        )?;
+        price["consume"] = json!(key(&item["id"])?);
     }
     Ok(price)
 }
@@ -330,7 +342,11 @@ fn execute(
         }
     }
     let ports = &p["ports"];
-    let result = if let Some(branch) = ports.get("automatic") {
+    let branch = ports.get("automatic").or_else(|| ports.get("save"));
+    let result = if let Some(b) = branch.filter(|b| b.get("contributions").is_some()) {
+        check(ports.as_object().is_some_and(|o| o.len() == 1) && !partial)?;
+        contributions::resolve(policy, p, q, b)?
+    } else if let Some(branch) = ports.get("automatic") {
         check(
             ports.as_object().is_some_and(|m| m.len() == 1)
                 && branch.as_object().is_some_and(|m| m.len() == 1),
