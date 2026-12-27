@@ -92,3 +92,30 @@ Verified the released pair with all 18 supported spell/level combinations.
 With score 18 and all dice showing one, a target at 1/15 with 7 temporary
 HP finished at min(15, 5 + 2 × slot) and kept all 7 temporary HP.
 Changing the recipient after the question invalidated every replay.
+
+## H4 common action program
+
+The controls-only composition-probe accepts h4.action/1. The caller pins
+the canonical programs map and supplies reviewed life and allocation
+policies. An expression has funding, timing, selection and a set of
+typed ports. No step-list fallback is accepted.
+
+* For adjudicated inputs, submit cases with actor facts and selections.
+  The outer transaction handles eligibility and one payment. The same
+  attack, save, pool and allocation code handles an ordered attack,
+  a subsequent save, an event-source reaction and a maintained choice.
+  A host supplying the older area or reaction totals must keep the
+  adjudicated ability. No inferred rolls. Only a component quote is
+  possible for a program with unresolved obligations.
+* For complete actor snapshots, submit bind=true with the whole complete
+  map. Project reviewed solver arguments from the roll and selection
+  contracts. Feed them through the existing pinned H5 admission, including
+  per-damage admission. The stage solver consumes the entry, stages,
+  implications, maintenance and stops from the same action. Adjudicated
+  requests cannot stand in for full snapshots with extra obligations.
+
+[Registered comparison](https://github.com/Drakosfire/DungeonOverMind/blob/3906c8eb/Research/preflight/srd-common.md).
+Both input forms use one executable representation. Existing release solvers
+still own actor-specific modifiers, histories, damage, healing, timing
+and authorization. Earlier composition-probe inputs require 3c52465
+for historical reproduction. No change to the live process protocol.

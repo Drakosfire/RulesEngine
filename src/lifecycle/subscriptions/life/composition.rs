@@ -47,7 +47,17 @@ fn pool(faces: &Value, n: u32, sides: u32) -> Result<u32> {
 
 pub fn batch(life: &Life, policy: &Policy, pin: &str, b: &Value) -> Result<Value> {
     check(life.allocation == policy.digest && hash(&b["programs"]) == pin)?;
+    for p in b["programs"].as_object().ok_or(InvalidArtifact)?.values() {
+        if p["schema"] != "h4.action/1"
+            || p.get("steps").is_some()
+            || !p["ports"].is_object()
+            || !p["held"].is_array()
+        {
+            return Err(InvalidArtifact);
+        }
+    }
     if b["bind"] == true {
+        check(b.get("cases").is_none())?;
         return bindings::project(&b["programs"]);
     }
     let cases = list(&b["cases"])?;
@@ -147,7 +157,7 @@ fn range(p: &Value, q: &Value) -> Result<()> {
         return check(q["touch"] == true);
     }
     let mut max = num(&p["feet"])?;
-    if let Some(tiers) = p["steps"][0]["range_by_level"].as_object() {
+    if let Some(tiers) = p["ports"]["automatic"]["stabilize"]["range_by_level"].as_object() {
         let level = num(&q["level"])?;
         check((1..=20).contains(&level))?;
         max = (1..=level)
@@ -221,7 +231,7 @@ fn maintained(p: &Value, q: &Value) -> Result<Value> {
             active = false;
         }
         if active && who == target {
-            for step in list(&p["steps"])? {
+            for step in list(&p["ports"]["automatic"]["intercept"])? {
                 if step["before"] != kind {
                     continue;
                 }
@@ -295,95 +305,9 @@ fn impact(
     Ok(json!({"who":who,"amount":amount,"allocation":h,"life":v}))
 }
 
-fn instantaneous(life: &Life, policy: &Policy, p: &Value, q: &Value) -> Result<Value> {
-    let target = key(&q["target"])?;
-    let mut actors = q["actors"].clone();
-    check(actors.is_object() && actors.get(target).is_some())?;
-    let mut trace = vec![];
-    let mut attack = None;
-    let mut saves = Map::new();
-    for s in list(&p["steps"])? {
-        match key(&s["op"])? {
-            "stabilize" => trace.push(stabilize(life, policy, s, q)?),
-            "attack" => {
-                let face = num(&q["face"])?;
-                check((1..=20).contains(&face))?;
-                let bonus: i32 = unpack(&q["grant"]["attack"])?;
-                let ac: i32 = unpack(&actors[target]["ac"])?;
-                let total = bonus.checked_add(face as i32).ok_or(InvalidRequest)?;
-                let mut roll = json!({"face":face,"success":total>=ac});
-                let (hit, crit) = resolve_face(s, &mut roll)?;
-                attack = Some((hit, crit));
-                trace.push(json!({"hit":hit,"critical":crit,"total":total}));
-            }
-            "save" => {
-                let dc = num(&q["grant"]["dc"])?;
-                let mut targets = Set::from([target]);
-                if s["recipients"] == "target_and_neighbors" {
-                    let radius = num(&s["radius"])?;
-                    for entry in list(&q["neighbors"])? {
-                        check(
-                            num(&entry["distance"])? <= radius
-                                && targets.insert(key(&entry["id"])?),
-                        )?;
-                    }
-                }
-                check(q["saves"].as_object().ok_or(InvalidRequest)?.len() == targets.len())?;
-                for who in targets {
-                    let result = &q["saves"][who];
-                    let total: i32 = unpack(&result["total"])?;
-                    saves.insert(
-                        who,
-                        saved(&result["ability"], &s["ability"], total.into(), dc)?,
-                    );
-                }
-                trace.push(json!({"success":saves}));
-            }
-            "damage" => {
-                let count = num(&s["count"])?;
-                let sides = num(&s["sides"])?;
-                if s["when"] == "hit" {
-                    let (hit, critical) = attack.ok_or(InvalidArtifact)?;
-                    if hit {
-                        let amount = pool(&q["hit"], count * if critical { 2 } else { 1 }, sides)?;
-                        trace.push(impact(
-                            life,
-                            policy,
-                            &mut actors[target],
-                            target,
-                            s,
-                            amount,
-                            critical,
-                        )?);
-                    } else {
-                        check(q["hit"].is_null())?
-                    }
-                } else {
-                    check(!saves.is_empty())?;
-                    let up = num(&q["slot"])?
-                        .checked_sub(num(&p["level"])?)
-                        .ok_or(InvalidRequest)?;
-                    let amount = pool(&q["damage"], count + up * num(&s["growth"])?, sides)?;
-                    for (who, success) in &saves {
-                        let n = if !success {
-                            amount
-                        } else if s["divisor"].is_null() {
-                            0
-                        } else {
-                            amount
-                                .checked_div(num(&s["divisor"])?)
-                                .ok_or(InvalidArtifact)?
-                        };
-                        trace.push(impact(life, policy, &mut actors[*who], who, s, n, false)?);
-                    }
-                }
-            }
-            _ => return Err(InvalidArtifact),
-        }
-    }
-    Ok(json!({"trace":trace}))
-}
-
+// A program is pinned before looking at any request. Actor-dependent
+// operations require the full snapshot solvers (bindings), never a partial
+// adjudicated execution with their extra consequences silently dropped.
 fn execute(
     life: &Life,
     policy: &Policy,
@@ -394,16 +318,8 @@ fn execute(
 ) -> Result<Value> {
     key(&q["caster"])?;
     key(&q["target"])?;
-    let save_grant = matches!(
-        p["steps"][0]["op"].as_str(),
-        Some("save_grant" | "linked_save")
-    );
-    let partial = p["held"].as_array().is_some_and(|holds| !holds.is_empty());
+    let partial = !list(&p["held"])?.is_empty();
     check(!partial || q["components_only"] == true)?;
-    let action = p["steps"][0]["op"] == "linked_action";
-    if !save_grant && !action {
-        range(p, q)?;
-    }
     let price = payment(pin, id, p, q)?;
     if price.get("event").is_some() {
         match q["accept"].as_bool() {
@@ -412,19 +328,24 @@ fn execute(
             Some(true) => check(q["context"] == price["context"])?,
         }
     }
-    let result = if action {
-        actions::resolve(life, policy, p, q)?
-    } else if save_grant {
-        let mut actors = q["actors"].clone();
-        save_grant::evaluate(p, q, |id, term, amount| {
-            impact(life, policy, &mut actors[id], id, term, amount, false)
-        })?
-    } else if p["steps"][0]["op"] == "grant" {
-        grant::resolve(p, q)?
-    } else if p["duration"].is_object() {
-        maintained(p, q)?
+    let ports = &p["ports"];
+    let result = if let Some(branch) = ports.get("automatic") {
+        check(
+            ports.as_object().is_some_and(|m| m.len() == 1)
+                && branch.as_object().is_some_and(|m| m.len() == 1),
+        )?;
+        range(p, q)?;
+        if let Some(step) = branch.get("stabilize") {
+            json!({"trace":[stabilize(life,policy,step,q)?]})
+        } else if branch["intercept"].is_array() {
+            maintained(p, q)?
+        } else if branch["grant"]["condition"].is_string() {
+            grant::resolve(p, q)?
+        } else {
+            return Err(InvalidRequest);
+        }
     } else {
-        instantaneous(life, policy, p, q)?
+        actions::resolve(life, policy, p, q)?
     };
     if partial {
         return Ok(json!({"status":"component","held":p["held"],"quote":price,"result":result}));
@@ -450,7 +371,7 @@ mod tests {
     }
     #[test]
     fn replacement_is_single_use_and_requires_priority() {
-        let p = json!({"steps":[{"op":"replace_hp","before":"drop_to_zero","hp":3}],"duration":{"rounds":2}});
+        let p = json!({"ports":{"automatic":{"intercept":[{"op":"replace_hp","before":"drop_to_zero","hp":3}]}},"duration":{"rounds":2}});
         let hit = json!({"actor":"b","id":"one","tick":1,"kind":"drop_to_zero","from":8,"proposed":0,"priority_clear":true});
         let mut q = json!({"cast":"cast","target":"b","caster":"c","start":0,"independent":[],"events":[hit,hit]});
         assert!(maintained(&p, &q).is_err());

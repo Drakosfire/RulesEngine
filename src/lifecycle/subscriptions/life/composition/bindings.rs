@@ -11,6 +11,10 @@ fn copy(to: &mut Value, from: &Value, names: &str) {
 }
 
 fn attack(p: &Value, a: &Value) -> Result<Value> {
+    actions::fields(
+        a,
+        &["entry", "pool", "roll", "next", "on_hit", "miss", "delayed"],
+    )?;
     let e = &a["entry"];
     let d = &a["pool"];
     let mut spec = json!({"op":"attack","dice":d["count"]});
@@ -74,6 +78,41 @@ fn damage(s: &Value) -> Result<Value> {
 }
 
 fn factory(p: &Value, b: &Value) -> Result<Value> {
+    // The released solvers have narrower signatures than the graph.
+    // Refuse a consumer the selected solver would silently discard.
+    let kinds: &[&str] = if b.get("stages").is_some() {
+        &[
+            "entry",
+            "stages",
+            "initial",
+            "implies",
+            "maintenance",
+            "stops",
+        ]
+    } else if b.get("pool").is_some() {
+        &[
+            "entry",
+            "pool",
+            "delayed",
+            "next",
+            "area_effect",
+            "consequences",
+            "object_damage",
+            "on_death",
+            "terrain",
+        ]
+    } else if b.get("remove").is_some() || b.get("restore").is_some() {
+        &["remove", "restore"]
+    } else if b.get("temporary").is_some() {
+        &["temporary"]
+    } else if b.get("derive").is_some() {
+        &["derive", "ranking"]
+    } else if b.get("roll").is_some() {
+        &["entry", "roll"]
+    } else {
+        &["entry", "grant", "retry", "ranking"]
+    };
+    actions::fields(b, kinds)?;
     let mut arg = json!({});
     copy(&mut arg, p, "level price turn_limit concentration");
     copy(&mut arg,&p["selection"],"target range range_feet visible radius radius_feet maximum_targets shape extent width maximum_cubes requires_willing creature_type cone_feet");
@@ -148,6 +187,12 @@ pub(super) fn project(programs: &Value) -> Result<Value> {
     for (id, p) in programs.as_object().ok_or(InvalidArtifact)? {
         check(p["schema"] == "h4.action/1" && list(&p["held"])?.is_empty())?;
         let ports = &p["ports"];
+        // Select actor-aware contracts by their requirements. No inventory,
+        // identifier, or transport from the published bundle is an input.
+        if !p["selection"].is_object() && !ports["attack"]["roll"].is_object() {
+            continue;
+        }
+        check(ports.as_object().is_some_and(|m| m.len() == 1))?;
         let arg = match (
             ports.get("attack"),
             ports.get("save"),
@@ -167,6 +212,12 @@ pub(super) fn project(programs: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn never_drop_an_extra_consumer() {
+        let p = json!({"x":{"schema":"h4.action/1","held":[],"selection":{},
+        "ports":{"automatic":{"restore":{},"derive":{}}}}});
+        assert!(project(&p).is_err());
+    }
     #[test]
     fn no_implicit_growth_or_partial_release() {
         let mut p = json!({"x":{"schema":"h4.action/1","held":[],"ports":{"attack":{"entry":{"kind":"ranged"},"pool":{},"roll":{}}}}});
