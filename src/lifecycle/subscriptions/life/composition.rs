@@ -1,6 +1,7 @@
 //! Replay one immutable, runner-pinned program over a supplied snapshot.
 //! Only compiled consequences run. No world access or submitted executable events.
 mod actions;
+mod bindings;
 mod grant;
 mod outcomes;
 mod save_grant;
@@ -46,6 +47,9 @@ fn pool(faces: &Value, n: u32, sides: u32) -> Result<u32> {
 
 pub fn batch(life: &Life, policy: &Policy, pin: &str, b: &Value) -> Result<Value> {
     check(life.allocation == policy.digest && hash(&b["programs"]) == pin)?;
+    if b["bind"] == true {
+        return bindings::project(&b["programs"]);
+    }
     let cases = list(&b["cases"])?;
     check(cases.len() <= 4096)?;
     let mut results = vec![];
