@@ -100,11 +100,7 @@ pub(super) fn execute(
             check(distance <= num(&attack["long"])?)?;
             test["roll"]["disadvantage"] = json!(true);
         }
-        let mut roll = context::resolve(sources, actors, who, &test)?;
-        roll["success"] = json!(
-            roll["total"].as_i64().ok_or(InvalidRequest)? >= i64::from(num(&actors[target]["ac"])?)
-        );
-        let (landed, crit) = resolve_face(&a, &mut roll)?;
+        let (roll, landed, crit) = context::strike(sources, actors, who, &test, &a)?;
         let mut result = json!({"roll":roll,"critical":crit});
         if landed {
             let dice = num(&attack["dice"])? * if crit { 2 } else { 1 };

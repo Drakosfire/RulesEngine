@@ -5,6 +5,22 @@ mod spend;
 pub(super) use rolls::resolve;
 pub(super) use spend::{allow, perform, speed};
 
+pub(super) fn strike(
+    sources: &Sources,
+    actors: &Value,
+    who: &str,
+    test: &Value,
+    spec: &Value,
+) -> Result<(Value, bool, bool)> {
+    let target = key(&test["target"])?;
+    let mut roll = resolve(sources, actors, who, test)?;
+    roll["success"] = json!(
+        roll["total"].as_i64().ok_or(InvalidRequest)? >= i64::from(num(&actors[target]["ac"])?)
+    );
+    let (landed, crit) = resolve_face(spec, &mut roll)?;
+    Ok((roll, landed, crit))
+}
+
 fn rules<'a>(s: &'a Origin) -> impl Iterator<Item = &'a Value> {
     s.terms["context"]["rules"].as_array().into_iter().flatten()
 }

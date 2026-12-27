@@ -337,7 +337,7 @@ fn execute(
     programs: &Value,
 ) -> Result<Value> {
     if p["ports"].get("offer").is_some() {
-        return linked::interaction::offer::execute(pin, id, p, q, programs);
+        return linked::interaction::offer::execute((life, policy), pin, id, p, q, programs);
     }
     key(&q["caster"])?;
     if p["recipient"] != "area" {
