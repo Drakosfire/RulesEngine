@@ -1,5 +1,6 @@
 //! Source-owned contributions. Observations identify occurrences, never consequences.
 use super::*;
+mod granted;
 
 struct Source<'a> {
     life: &'a Life,
@@ -9,6 +10,7 @@ struct Source<'a> {
     terms: &'a Value,
     actors: Value,
     active: bool,
+    grant: Value,
     spent: Set<(u32, String)>,
 }
 
@@ -79,6 +81,9 @@ impl Source<'_> {
 
     fn start(&mut self) -> Result<Value> {
         let q = self.q;
+        if let Some(rule) = self.terms.get("granted") {
+            return self.issue(rule);
+        }
         let hit = &self.terms["hit"];
         if hit["when"] == "trigger" {
             let e = &q["casting"]["previous"];
@@ -117,6 +122,11 @@ impl Source<'_> {
         let q = self.q;
         let who = key(&e["actor"])?;
         check(self.actors[who].is_object())?;
+        if let Some(rule) = self.terms.get("granted") {
+            if !matches!(key(&e["kind"])?, "release" | "focus_lost") {
+                return self.use_grant(rule, e);
+            }
+        }
         match key(&e["kind"])? {
             "release" => {
                 check(e["actor"] == q["caster"])?;
@@ -206,13 +216,7 @@ pub(super) fn resolve(
     let start = num(&q["start"])?;
     let mut cursor = events::Cursor::new(start);
     let expiry = start
-        .checked_add(
-            p["duration"]
-                .get("rounds")
-                .map(num)
-                .transpose()?
-                .unwrap_or(0),
-        )
+        .checked_add(granted::duration(p, q, terms)?)
         .ok_or(InvalidRequest)?;
     let mut state = Source {
         life,
@@ -222,6 +226,7 @@ pub(super) fn resolve(
         terms,
         actors: q["actors"].clone(),
         active: expiry > start,
+        grant: Value::Null,
         spent: Set::new(),
     };
     let initial = state.start()?;
@@ -243,14 +248,21 @@ pub(super) fn resolve(
             trace.push(state.observe(event)?);
         }
     }
+    let mut answer = json!({"source":source,"active":state.active,"expiry":expiry,"initial":initial,"trace":trace,"actors":state.actors});
+    if terms.get("granted").is_some() {
+        answer["grant"] = if state.active {
+            state.grant
+        } else {
+            Value::Null
+        };
+    }
     let condition = if state.active && terms["hit"]["save"].is_object() {
         json!({"source":source,"target":q["target"],"name":terms["hit"]["save"]["condition"],"grant":terms["hit"]["save"]["grant"]})
     } else {
         Value::Null
     };
-    Ok(
-        json!({"condition":condition,"source":source,"active":state.active,"expiry":expiry,"initial":initial,"trace":trace,"actors":state.actors}),
-    )
+    answer["condition"] = condition;
+    Ok(answer)
 }
 
 #[cfg(test)]
