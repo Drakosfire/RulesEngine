@@ -96,6 +96,10 @@ pub(super) fn apply(
                 check(feet <= num(&a["reach"])?)?;
                 false
             }
+            "ranged" if w["ammo"].is_string() => {
+                check(feet <= num(&w["long"])?)?;
+                feet > num(&w["range"])?
+            }
             "thrown" => {
                 check(feet <= num(&w["long"])?)?;
                 feet > num(&w["range"])?
@@ -129,7 +133,12 @@ pub(super) fn apply(
         check(damage.get("base").is_none())?;
         num(&spec["base"])?
     } else {
-        dice(&damage["base"], spec, repeat)?
+        if let Some(flat) = spec.get("fixed") {
+            check(damage.get("base").is_none())?;
+            num(flat)?
+        } else {
+            dice(&damage["base"], spec, repeat)?
+        }
     };
     let paid = if t["on_hit"].is_object() {
         dice(&damage["paid"], &t["on_hit"], repeat)?

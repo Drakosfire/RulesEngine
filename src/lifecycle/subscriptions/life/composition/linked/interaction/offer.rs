@@ -1,5 +1,6 @@
 //! Nonspell offers are capabilities on the common action program.
 use super::*;
+mod equipment;
 mod payment;
 mod strike;
 mod window;
@@ -38,6 +39,12 @@ pub(in super::super::super) fn execute(
     )?;
 
     let sources = window::observed(programs, q)?;
+    if t["action"] == "Attack" {
+        check(q["recipient"] == owner && q.get("response").is_none())?;
+        let mut ledger = window::close(q, q["ledger"].clone(), false)?;
+        let outcome = equipment::resolve(frame, t, q, &mut ledger, &sources, programs)?;
+        return Ok(json!({"status":"settled","ledger":ledger,"strike":outcome}));
+    }
     let available = window::ready(t, q, &sources)?;
     let state = payment::reserve(t, q)?;
     let mut request = q.clone();
@@ -62,6 +69,10 @@ pub(in super::super::super) fn execute(
         check(reply.get("strike").is_none())?;
         return Ok(json!({"status":"settled","accepted":false,"resume":resume,"ledger":ledger}));
     }
-    let outcome = strike::apply(frame, t, q, &mut ledger, &sources)?;
+    let outcome = if t["loadout"] == true {
+        equipment::resolve(frame, t, q, &mut ledger, &sources, programs)?
+    } else {
+        strike::apply(frame, t, q, &mut ledger, &sources)?
+    };
     Ok(json!({"status":"settled","accepted":true,"resume":resume,"ledger":ledger,"strike":outcome}))
 }
