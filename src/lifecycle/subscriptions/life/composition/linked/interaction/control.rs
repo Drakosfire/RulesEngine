@@ -101,6 +101,13 @@ pub(super) fn attach(
         if let Some(category) = r.get("category") {
             check(category == "Creature" || a["type"] == *category)?;
         }
+        if let Some(condition) = r["condition"].as_str() {
+            let mut cause = target.clone();
+            cause["subject"] = json!(s.caster);
+            if !boundary::denied(sources, &cause, actors, condition, None)?.is_empty() {
+                continue;
+            }
+        }
         if !boundary::denied(sources, target, actors, "effect", Some(s.level))?.is_empty() {
             continue;
         }

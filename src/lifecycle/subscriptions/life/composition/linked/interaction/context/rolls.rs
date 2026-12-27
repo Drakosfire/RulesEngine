@@ -88,5 +88,10 @@ pub(in super::super) fn resolve(
     if test == "check" {
         key(&e["skill"])?;
     }
-    evaluate(sources, who, test, target, &e["roll"], &e["skill"])
+    let mut roll = e["roll"].clone();
+    if target.is_some() && enclosure::disadvantage(sources, e, actors, who)? {
+        flag(&roll["disadvantage"])?;
+        roll["disadvantage"] = json!(true);
+    }
+    evaluate(sources, who, test, target, &roll, &e["skill"])
 }

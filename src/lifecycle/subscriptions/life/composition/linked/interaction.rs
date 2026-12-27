@@ -7,6 +7,7 @@ mod boundary;
 mod communication;
 mod context;
 mod control;
+mod enclosure;
 mod entity;
 mod movement;
 mod query;
@@ -14,6 +15,7 @@ mod query;
 pub(super) fn applies(t: &Value) -> bool {
     t.get("constraint").is_some()
         || t["creation"].is_object()
+        || t["enclosure"].is_object()
         || t["context"].is_object()
         || movement::applies(t)
         || communication::applies(t)
@@ -106,7 +108,9 @@ fn bind<'a>(p: &'a Value, input: &'a Value, expiry: u32, actors: &Value) -> Resu
     communication::bind(&mut origin, input, actors)?;
     movement::bind(&mut origin, input, actors, base)?;
     context::bind(&mut origin, input, actors)?;
+    enclosure::bind(&mut origin, input, actors, base)?;
     if (terms["creation"].is_object()
+        || terms["enclosure"].is_object()
         || terms["context"].is_object()
         || movement::applies(terms)
         || terms.get("constraint").is_some())
@@ -155,7 +159,7 @@ pub(super) fn resolve(
             let mut field = bind(rule, other, until, &actors)?;
             entity::bind(&mut field, other, &mut actors)?;
             check(
-                (field.permanent || num(&q["start"])? < until)
+                (field.permanent || num(&q["start"])? < field.expiry)
                     && field.live
                     && sources.insert(field.id, field).is_none(),
             )?;
@@ -250,6 +254,7 @@ pub(super) fn resolve(
                         json!({"active":false})
                     }
                     "attempt" | "occurred" => boundary::resolve(&mut sources, e, &actors)?,
+                    "dispel" => enclosure::dispel(sources.get_mut(src).ok_or(InvalidRequest)?, e)?,
                     "elapse" => json!({"effective":sources[src].effective()}),
                     _ => sources.get_mut(src).ok_or(InvalidRequest)?.change(e)?,
                 }
