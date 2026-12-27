@@ -6,6 +6,8 @@ mod bindings;
 mod contributions;
 mod events;
 mod grant;
+#[cfg(test)]
+mod occupancy;
 mod outcomes;
 mod save_grant;
 use super::*;
