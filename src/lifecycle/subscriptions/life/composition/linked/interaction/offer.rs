@@ -1,9 +1,11 @@
 //! Nonspell offers are capabilities on the common action program.
 use super::*;
 mod payment;
+mod strike;
 mod window;
 
 pub(in super::super::super) fn execute(
+    frame: (&Life, &Policy),
     pin: &str,
     id: &str,
     p: &Value,
@@ -54,8 +56,12 @@ pub(in super::super::super) fn execute(
     )?;
     let accepted = flag(&reply["accept"])?;
     check(!accepted || available)?;
-    let ledger = window::close(q, state, accepted)?;
+    let mut ledger = window::close(q, state, accepted)?;
     let resume = json!({"owner":owner,"turn":q["turn"]});
-    check(!accepted && reply.get("strike").is_none())?;
-    Ok(json!({"status":"settled","accepted":false,"resume":resume,"ledger":ledger}))
+    if !accepted {
+        check(reply.get("strike").is_none())?;
+        return Ok(json!({"status":"settled","accepted":false,"resume":resume,"ledger":ledger}));
+    }
+    let outcome = strike::apply(frame, t, q, &mut ledger, &sources)?;
+    Ok(json!({"status":"settled","accepted":true,"resume":resume,"ledger":ledger,"strike":outcome}))
 }

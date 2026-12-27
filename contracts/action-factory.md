@@ -119,3 +119,36 @@ Both input forms use one executable representation. Existing release solvers
 still own actor-specific modifiers, histories, damage, healing, timing
 and authorization. Earlier composition-probe inputs require 3c52465
 for historical reproduction. No change to the live process protocol.
+
+### Immediate attack offers in offline H4
+
+`h4.action/1` can carry an offer as its sole port. The offline
+composition probe accepts it without a casting envelope. A trusted
+host supplies the action grant, identities, participant profiles,
+resources, base attack limit, positions and prior event state. Never
+accept this snapshot from a player as authorization.
+
+* Ask with the observed event identity, revision, cursor, turn owner,
+  recipient and ledger. Replacement checks the next unspent index in
+  the open Attack action. A separate cost uses its own availability.
+  Reserve on a private copy. Asking changes nothing.
+* The reply is bound to the entire request and pinned program batch.
+  Only the offered actor decides. A decline settles the initiating
+  expenditure. A recipient unable to react can only decline. Acceptance
+  charges its Reaction until the next own turn. A settled response
+  advances the ledger revision and cursor, records the event and
+  resumes the same owner. The host must commit using compare and swap.
+  Replaying an identical historical input is intentionally deterministic.
+* The host supplies qualified targets and distances. On acceptance
+  the recipient chooses one and supplies faces. Derive the modifier,
+  advantage, range flags, hit, critical and damage from the reviewed
+  observations and program. A turn rider uses the interrupted turn
+  identity, independently of the recipient's reaction reset. Combine
+  same-type dice before allocation, applying the flat modifier once.
+  Invalid submissions return a hold with no partial state.
+
+The [paired comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/direction)
+covers two owners, paid and independent grants, contextual restrictions,
+damage and 339 unchanged spell decisions. The host remains responsible
+for truthful inventory, active observations and unsupported choices.
+No admission to the live factory or durable transaction is implied.
