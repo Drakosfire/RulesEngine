@@ -2,6 +2,7 @@
 //! Only the caller reads bytes. No mutation, graph access, inference or clock.
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+pub mod illumination;
 mod operations;
 use operations::{apply, typed};
 
