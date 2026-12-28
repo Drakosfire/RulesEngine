@@ -109,10 +109,8 @@ impl<'a> Scene<'a> {
         let invisible = !list(&e["invisible_sources"])?.is_empty()
             && !suppressed
             && !flag(&e["other_suppression"])?;
-        let mut rank = 0;
-        let mut dark = false;
+        let mut field = crate::illumination::Field::default();
         let mut sun = false;
-        let mut mundane = 0;
         let mut seen = Set::new();
         for x in list(&e["other"])? {
             let source = key(&x["source"])?;
@@ -121,16 +119,8 @@ impl<'a> Scene<'a> {
                 continue;
             }
             match key(&x["kind"])? {
-                "Darkness" => dark = true,
-                "Bright Light" | "Dim Light" => {
-                    let n = if x["kind"] == "Bright Light" { 2 } else { 1 };
-                    if flag(&x["magical"])? {
-                        rank = rank.max(n)
-                    } else {
-                        mundane = mundane.max(n)
-                    }
-                }
-                _ => return Err(InvalidRequest),
+                "Darkness" => field.darkness = true,
+                kind => field.add(kind, flag(&x["magical"])?)?,
             }
         }
         let mut here = Set::new();
@@ -142,34 +132,29 @@ impl<'a> Scene<'a> {
                 continue;
             }
             if r["emission"] == "Darkness" {
-                dark |= d <= num(&r["radius"])?;
+                field.darkness |= d <= num(&r["radius"])?;
             } else {
                 let inner = num(&r["bright"])?;
                 if inner > 0 && d <= inner {
-                    rank = 2;
+                    field.add("Bright Light", true)?;
                     sun |= r["emission"] == "sunlight";
                 } else if d <= inner + num(&r["dim"])? {
-                    rank = rank.max(1);
+                    field.add("Dim Light", true)?;
                 }
             }
         }
         check(here.len() == self.emitters.len())?;
-        if !dark {
-            rank = rank.max(mundane);
-        }
-        let physical = ["Darkness", "Dim Light", "Bright Light"][rank];
-        let adjusted = flag(&e["within_darkvision"])? && !dark && rank < 2;
-        let seen_as = if adjusted {
-            key(&r["vision"][physical])?
-        } else {
-            physical
-        };
+        let lit = field.observe(
+            &r["vision"],
+            flag(&e["within_darkvision"])?,
+            r["colors_in_dark"] == "shades_of_gray",
+        )?;
         let visible = flag(&e["observer_sees"])?;
         let advantage =
             affected && (r["advantage"] == "always" || (r["advantage"] == "visible" && visible));
         Ok(
-            json!({"ambient":physical,"perceived":seen_as,"sunlight":sun,
-            "gray":adjusted && rank==0 && r["colors_in_dark"]=="shades_of_gray",
+            json!({"ambient":lit.ambient,"perceived":lit.perceived,"sunlight":sun,
+            "gray":lit.gray,
             "invisible_benefits":invisible,"suppressed":suppressed,"incoming_advantage":advantage,
             "invisible_sources":e["invisible_sources"]}),
         )
