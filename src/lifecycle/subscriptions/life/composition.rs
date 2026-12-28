@@ -7,6 +7,7 @@ mod bindings;
 mod contributions;
 mod events;
 mod grant;
+pub mod items;
 mod linked;
 mod occupancy;
 mod outcomes;

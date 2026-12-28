@@ -42,7 +42,7 @@ pub(in super::super::super) fn execute(
     if t["action"] == "Attack" {
         check(q["recipient"] == owner && q.get("response").is_none())?;
         let mut ledger = window::close(q, q["ledger"].clone(), false)?;
-        let outcome = equipment::resolve(frame, t, q, &mut ledger, &sources, programs)?;
+        let outcome = equipment::resolve(frame, t, q, &mut ledger, &sources, programs, false)?;
         return Ok(json!({"status":"settled","ledger":ledger,"strike":outcome}));
     }
     let available = window::ready(t, q, &sources)?;
@@ -70,9 +70,26 @@ pub(in super::super::super) fn execute(
         return Ok(json!({"status":"settled","accepted":false,"resume":resume,"ledger":ledger}));
     }
     let outcome = if t["loadout"] == true {
-        equipment::resolve(frame, t, q, &mut ledger, &sources, programs)?
+        equipment::resolve(frame, t, q, &mut ledger, &sources, programs, false)?
     } else {
-        strike::apply(frame, t, q, &mut ledger, &sources)?
+        strike::apply(frame, t, q, &mut ledger, &sources, false)?
     };
     Ok(json!({"status":"settled","accepted":true,"resume":resume,"ledger":ledger,"strike":outcome}))
+}
+
+pub(in super::super::super) fn probe(
+    frame: (&Life, &Policy),
+    t: &Value,
+    q: &Value,
+    programs: &Value,
+) -> Result<Value> {
+    equipment::resolve(
+        frame,
+        t,
+        q,
+        &mut q["ledger"].clone(),
+        &Sources::new(),
+        programs,
+        true,
+    )
 }

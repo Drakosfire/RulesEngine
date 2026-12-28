@@ -57,6 +57,7 @@ pub(super) fn apply(
     q: &Value,
     ledger: &mut Value,
     sources: &Sources,
+    probe: bool,
 ) -> Result<Value> {
     let who = key(&q["recipient"])?;
     let actors = &q["actors"];
@@ -119,6 +120,10 @@ pub(super) fn apply(
     let (roll, landed, crit) = context::strike(sources, actors, who, &test, t)?;
     let mut out =
         json!({"actor":who,"target":target,"event":q["event"],"roll":roll,"critical":crit});
+    if probe {
+        out["landed"] = json!(landed);
+        return Ok(out);
+    }
     if !landed {
         check(hit.get("damage").is_none())?;
         return Ok(out);
