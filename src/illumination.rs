@@ -71,3 +71,102 @@ fn independent_bands_and_suppression() {
     assert_eq!(f.observe(&v, false, true).unwrap().ambient, "Bright Light");
     assert!(f.add("unknown", true).is_err());
 }
+
+#[cfg(feature = "controls")]
+mod admitted {
+    use super::*;
+    /// An admitted observer has no spell, item, casting cost or lifecycle of its own.
+    pub struct Observer(Value);
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Source {
+        source: String,
+        kind: String,
+        magical: bool,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Point {
+        ambient: String,
+        magical_darkness: bool,
+        sources: Vec<Source>,
+        sight: Value,
+    }
+
+    impl Observer {
+        pub fn admit(raw: &str) -> Result<Self, EvaluationError> {
+            if crate::hex_sha256(raw.as_bytes())
+                != "7d7716dfc16c28c7ad52288adf6e29a39962019de6d97d7343ebe1dcfb42d34c"
+            {
+                return Err(InvalidArtifact);
+            }
+            Ok(Self(
+                serde_json::from_str(raw).map_err(|_| InvalidArtifact)?,
+            ))
+        }
+
+        pub fn sample(
+            &self,
+            factory: &crate::action_factory::SaveFactory,
+            request: Value,
+        ) -> Result<Value, EvaluationError> {
+            let q: Point = serde_json::from_value(request).map_err(|_| InvalidRequest)?;
+            let senses = factory.sight(&q.sight)?;
+            let grants = senses["within_range"].as_object().ok_or(InvalidRequest)?;
+            let dark = &self.0["darkvision"];
+            let vision = &dark["light_perception"];
+            let mut enhanced = false;
+            let mut true_sight = false;
+            for grant in grants.values() {
+                if let Some(mapping) = grant.get("light_perception") {
+                    if mapping != vision || grant["darkness_colors"] != dark["darkness_colors"] {
+                        return Err(InvalidArtifact);
+                    }
+                    enhanced = true;
+                }
+                if let Some(kinds) = grant.get("see_in_darkness") {
+                    let kind = if q.magical_darkness {
+                        "magical"
+                    } else {
+                        "normal"
+                    };
+                    true_sight |= kinds
+                        .as_array()
+                        .ok_or(InvalidArtifact)?
+                        .contains(&Value::from(kind));
+                }
+            }
+            let mut field = Field {
+                darkness: q.magical_darkness,
+                ..Field::default()
+            };
+            if q.ambient != "Darkness" {
+                field.add(&q.ambient, false)?;
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for s in q.sources {
+                if s.source.trim().is_empty() || !seen.insert(s.source) {
+                    return Err(InvalidRequest);
+                }
+                field.add(&s.kind, s.magical)?;
+            }
+            let result = field.observe(
+                vision,
+                enhanced,
+                dark["darkness_colors"] == "shades_of_gray",
+            )?;
+            let dim = self.0["obscures"]["illumination"] == result.perceived;
+            let through_dark = true_sight && result.ambient == "Darkness";
+            let penalty = (dim && !through_dark).then_some(&self.0["perception"]);
+            Ok(serde_json::json!({
+                "ambient":result.ambient,
+                "perceived":if through_dark {"Sees through darkness"} else {result.perceived},
+                "gray":result.gray && !through_dark, "perception":penalty,
+                "senses":grants, "magical_darkness":field.darkness,
+            }))
+        }
+    }
+}
+#[cfg(feature = "controls")]
+pub use admitted::Observer;

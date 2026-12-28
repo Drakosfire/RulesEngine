@@ -51,6 +51,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let observer = if PathBuf::from(&args[1])
+            .join("illumination.json")
+            .try_exists()?
+        {
+            Some(
+                rulesengine::illumination::Observer::admit(&read("illumination")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut programs = std::collections::BTreeMap::new();
         let saves = if PathBuf::from(&args[1])
             .join("multitarget.json")
@@ -102,6 +113,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let Some(input) = v.get("derived_ac") {
                         return factory.as_ref()?.armor(input).ok();
+                    }
+                    if let Some(input) = v.get_mut("illumination") {
+                        return observer
+                            .as_ref()?
+                            .sample(factory.as_ref()?, input.take())
+                            .ok();
                     }
                     if let Some(input) = v.get("sight") {
                         return factory.as_ref()?.sight(input).ok();
