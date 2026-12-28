@@ -107,6 +107,7 @@ pub(super) fn resolve(
     l: &mut Value,
     sources: &Sources,
     programs: &Value,
+    probe: bool,
 ) -> Result<Value> {
     let who = key(&q["recipient"])?;
     let actor = &q["actors"][who];
@@ -263,7 +264,10 @@ pub(super) fn resolve(
     if heavy {
         obs["disadvantage"] = json!(true);
     }
-    let mut result = strike::apply(frame, &terms, &request, l, sources)?;
+    let mut result = strike::apply(frame, &terms, &request, l, sources, probe)?;
+    if probe {
+        return Ok(result);
+    }
     mastery::apply(&effect, q, h, l, &mut result)?;
     Ok(result)
 }

@@ -171,3 +171,20 @@ Damage, mitigation and criticals use the existing recipient path. Refresh
 mastery effects on attack observations. Speed reductions are deltas for
 the host, never inferred positions. Unsupported selected riders hold.
 No inventory simulation, player authorization or live projection here.
+
+### Inventory occurrence
+
+The local attacks worker admits the installed items.json beside the other
+release artifacts. Only the server projects an authorized occurrence and
+snapshot. The optional extra pool is a reviewed same-kind hit rider, never
+a client-supplied formula. The item request uses Session questions and
+replays the entire answer prefix against the pinned facts. Probing a
+strike mutates only a cloned ledger. Settlement uses the normal offer path
+once, including ammunition on a miss and critical multiplication on a hit.
+Recovery uses the actor lifecycle, including its zero-HP reset and cap.
+An observed lit source requires the host to provide fuel availability and
+cone inclusion. No geometry or elapsed burn time is inferred.
+
+Verify with cargo test --locked --features controls --lib and the
+RulesIngestion composition/items paired worker replay. The installation,
+not incoming JSON, owns program integrity. Do not expose the pipe publicly.

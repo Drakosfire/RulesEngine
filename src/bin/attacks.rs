@@ -62,6 +62,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let items = if PathBuf::from(&args[1]).join("items.json").try_exists()? {
+            Some(
+                life::composition::items::Factory::admit(&read("items")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut programs = std::collections::BTreeMap::new();
         let saves = if PathBuf::from(&args[1])
             .join("multitarget.json")
@@ -102,6 +110,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("item") {
+                        return items.as_ref()?.resolve(&life, &policy, input.take()).ok();
+                    }
                     if let Some(input) = v.get_mut("permission") {
                         return permissions.as_ref()?.check(input.take());
                     }
