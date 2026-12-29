@@ -19,6 +19,11 @@ impl Factory {
                     && p["ports"].as_object().is_some_and(|v| v.len() == 1)
                     && i["window"]
                         == json!({"test":"attack","result":"miss","owner":"self","optional":true})
+                    && i.as_object().is_some_and(|v| v.len() == 4)
+                    && i["limit"].as_object().is_some_and(|v| v.len() == 2)
+                    && pay
+                        .as_object()
+                        .is_some_and(|v| v.len() == if i["add"] == "paid_die" { 4 } else { 2 })
                     && i["limit"]["per_attack"] == 1
                     && key(&i["limit"]["group"]).is_ok()
                     && pay["units"] == 1
@@ -138,6 +143,18 @@ mod tests {
             )
         };
         assert!(load(&p, hash(&p)).is_ok());
+        for k in ["limit", "payment"] {
+            let mut bad = p.clone();
+            bad["ports"]["intervention"][k]["other"] = json!(true);
+            assert!(load(&bad, hash(&bad)).is_err());
+        }
+        let mut base = json!({"bindings":{"test":{"program":"a"}},"programs":{"a":{"schema":"h4.action/1","held":[],"ports":{"item":{}}}},"proof":{"a":"f".repeat(64)}});
+        assert!(Factory::admit(&base.to_string()).is_ok());
+        base["interventions"] = json!({});
+        assert!(Factory::admit(&base.to_string()).is_err());
+        base.as_object_mut().unwrap().remove("interventions");
+        base["programs"]["a"]["ports"]["offer"] = json!({"settlement_bonus":3});
+        assert!(Factory::admit(&base.to_string()).is_err());
         assert!(load(&p, "a".repeat(64)).is_err());
         p["held"] = json!(["payment"]);
         assert!(load(&p, hash(&p)).is_err());

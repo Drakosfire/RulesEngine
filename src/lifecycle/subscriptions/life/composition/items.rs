@@ -10,6 +10,13 @@ pub struct Factory(Value);
 impl Factory {
     pub fn admit(raw: &str) -> Result<Self> {
         let data: Value = serde_json::from_str(raw).map_err(|_| InvalidArtifact)?;
+        check(
+            data.get("interventions").is_none()
+                && data["programs"].as_object().is_some_and(|ps| {
+                    ps.values()
+                        .all(|p| p["ports"]["offer"].get("settlement_bonus").is_none())
+                }),
+        )?;
         let entries = data["bindings"].as_object().ok_or(InvalidArtifact)?;
         check(!entries.is_empty())?;
         for v in entries.values() {

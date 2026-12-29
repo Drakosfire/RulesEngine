@@ -21,6 +21,7 @@ impl Factory {
                     && p["schema"] == "h4.action/1"
                     && list(&p["held"])?.is_empty()
                     && p["ports"]["offer"]["action"] == "Reaction"
+                    && p["ports"]["offer"].get("settlement_bonus").is_none()
                     && p["ports"]["offer"]["loadout"] == true,
             )?;
             programs.insert(id.clone(), p.clone());
