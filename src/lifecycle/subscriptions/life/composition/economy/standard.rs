@@ -2,6 +2,7 @@
 //! verifies observations and feature ownership, then commits the matching
 //! economy quote and the projected consequences in one transaction.
 use super::*;
+mod checks;
 mod movement;
 
 #[derive(Deserialize)]
@@ -113,6 +114,8 @@ impl Standard {
         let t = &f.terms;
         let a = &q.facts;
         let result = match kind {
+            "assist_attack" | "assist_roll" | "first_aid" | "conceal" | "discover" | "recall"
+            | "request" | "ruling" | "escape" => checks::resolve(kind, t, a)?,
             "travel" | "extend" | "posture" | "evade" | "ward" | "interrupt" => {
                 movement::resolve(kind, t, a)?
             }
