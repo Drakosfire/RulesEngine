@@ -242,3 +242,14 @@ A paid attempt returns one debit in the settlement trace even on failure.
 The host commits it with the attack. Intermediate replies never spend.
 The item path probes again using the original faces and adjusted modifier.
 All natural exceptions, damage and settlement stay on the original path.
+
+### Activated self grants
+
+An installed h4.action/1 activate port adds a feature-gated own-turn
+operation to the shared economy. Its budget and optional resource are
+charged together once on commit. The trusted host supplies verified
+features and receipts. The activate request separately projects the
+installed grant, optional die face and observed ended/restarted flags.
+It never pays. A restart implies an end. Turn end and next own start
+filter each contribution separately. Nonprovoking applies to movement
+provocation alone. Armor contributes an additive amount before floors.
