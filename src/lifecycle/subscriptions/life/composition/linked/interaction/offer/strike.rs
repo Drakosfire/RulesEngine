@@ -120,6 +120,40 @@ pub(super) fn apply(
     let (roll, landed, crit) = context::strike(sources, actors, who, &test, t)?;
     let mut out =
         json!({"actor":who,"target":target,"event":q["event"],"roll":roll,"critical":crit});
+    if probe && landed && who != q["owner"] {
+        let factor = if crit { num(&t["multiplier"])? } else { 1 };
+        let mut requested = Vec::new();
+        let pool = |k: &str, d: &Value| -> Result<Value> {
+            let count = num(&d["dice"])?.checked_mul(factor).ok_or(InvalidRequest)?;
+            check((1..=256).contains(&count))?;
+            Ok(json!({"key":k,"dice":count,"sides":num(&d["sides"])?}))
+        };
+        if !unarmed && spec.get("fixed").is_none() {
+            requested.push(pool("base", spec)?);
+        }
+        if t["on_hit"].is_object() {
+            requested.push(pool("paid", &t["on_hit"])?);
+        }
+        out["requested"] = json!(requested);
+        if actor["rider"] == true {
+            let opt = pool("optional", &actor["rider_dice"])?;
+            let dummy = json!(vec![1; num(&opt["dice"])? as usize]);
+            if precision(
+                t,
+                q,
+                &mut ledger.clone(),
+                spec,
+                &roll,
+                target,
+                &dummy,
+                factor,
+            )
+            .is_ok()
+            {
+                out["optional"] = opt;
+            }
+        }
+    }
     if probe {
         out["landed"] = json!(landed);
         return Ok(out);
