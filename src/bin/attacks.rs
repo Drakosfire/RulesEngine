@@ -96,10 +96,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             items
         };
-        let economy = if PathBuf::from(&args[1]).join("economy.json").try_exists()? {
+        let mut economy = if PathBuf::from(&args[1]).join("economy.json").try_exists()? {
             Some(
                 life::composition::economy::Policy::admit(&read("economy")?)
                     .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
+        let activations = if PathBuf::from(&args[1])
+            .join("activated.json")
+            .try_exists()?
+        {
+            Some(
+                life::composition::economy::activated::Grants::install(
+                    &read("activated")?,
+                    economy.as_mut().ok_or("missing policy")?,
+                )
+                .map_err(|e| format!("{e:?}"))?,
             )
         } else {
             None
@@ -144,6 +158,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("activate") {
+                        return activations.as_ref()?.project(input.take()).ok();
+                    }
                     if let Some(input) = v.get_mut("economy") {
                         return economy.as_ref()?.project(input.take()).ok();
                     }
