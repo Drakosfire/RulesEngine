@@ -302,6 +302,18 @@ fn impact(
         return Ok(json!({"who":who,"amount":0}));
     }
     let h = policy.allocate(state, key(&step["kind"])?, amount)?;
+    settle_impact(life, data, who, amount, critical, a, h)
+}
+
+fn settle_impact(
+    life: &Life,
+    data: &mut Value,
+    who: &str,
+    amount: u32,
+    critical: bool,
+    mut a: Actor,
+    h: crate::damage::allocation::Allocation,
+) -> Result<Value> {
     check(
         life.rules
             .apply(

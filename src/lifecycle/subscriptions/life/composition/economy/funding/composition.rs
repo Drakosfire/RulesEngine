@@ -95,7 +95,7 @@ fn subscription(
     let request = json!({"cast":source,"caster":caster,"target":target,"slot":tier,"actors":q["actors"],"turn":0,"start":0,
         "distance":q["distance"],"visible":q["visible"],"selected":[],"events":[]});
     if !event.is_null() {
-        return linked::resume(
+        let mut receipt = linked::resume(
             life,
             policy,
             p,
@@ -103,7 +103,37 @@ fn subscription(
             event,
             num(&q["elapsed"])?,
             q["dropped"] == true,
-        );
+        )?;
+        // Recompute from the pre-hit actor. A rider and its base are one hit,
+        // even when the base damage alone would drop the target.
+        if let Some(base) = q.get("base") {
+            check(event["kind"] == "attack" && event["target"] == target && event["hit"] == true)?;
+            let added = num(&receipt["result"]["damage"]["amount"])?;
+            let kind = key(&base["kind"])?;
+            let incoming = num(&base["incoming"])?;
+            let sum = incoming.checked_add(added).ok_or(InvalidRequest)?;
+            let mut amounts = std::collections::BTreeMap::from([(kind.to_owned(), incoming)]);
+            *amounts
+                .entry(key(&terms["hit"]["pool"]["kind"])?.to_owned())
+                .or_default() += added;
+            let mut data = q["actors"][target].clone();
+            let state: State = unpack(&data["state"])?;
+            check(state.target == target)?;
+            let mut a: Actor = unpack(&data["actor"])?;
+            a.check(state.hp, state.maximum, &life.rules)?;
+            check(!a.dead)?;
+            let h = policy.mixed(state, kind, &amounts)?;
+            receipt["result"]["combined"] = settle_impact(
+                life,
+                &mut data,
+                target,
+                sum,
+                unpack(&event["critical"])?,
+                a,
+                h,
+            )?;
+        }
+        return Ok(receipt);
     }
     linked::resolve(life, policy, p, &request, terms, &Value::Null)
 }

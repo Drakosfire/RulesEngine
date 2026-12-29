@@ -196,7 +196,12 @@ impl Policy {
             taken: value,
         })
     }
-    fn mixed(&self, s: State, kind: &str, amounts: &BTreeMap<String, u32>) -> Result<Allocation> {
+    pub(crate) fn mixed(
+        &self,
+        s: State,
+        kind: &str,
+        amounts: &BTreeMap<String, u32>,
+    ) -> Result<Allocation> {
         // Untyped adjustments lack an owner. Applying them twice is unsafe.
         if !s.adjustments.is_empty() {
             return Err(InvalidRequest);
@@ -353,6 +358,13 @@ mod tests {
     }
     fn state(id: &str) -> State {
         serde_json::from_value(json!({"target":id,"hp":8,"maximum":10,"temporary":2,"adjustments":[],"defenses":[{"source":"a","kind":"resistance","damage_type":"cold"},{"source":"b","kind":"vulnerability","damage_type":"cold"}]})).unwrap()
+    }
+    #[test]
+    fn one_hit_crosses_zero_once() {
+        let parts = BTreeMap::from([("cold".into(), 6), ("fire".into(), 5)]);
+        let a = policy().mixed(state("t"), "cold", &parts).unwrap();
+        assert_eq!((a.taken, a.absorbed, a.lost, a.excess), (13, 2, 8, 3));
+        assert!(a.dropped);
     }
     #[test]
     fn graph_factors_and_conservation() {
