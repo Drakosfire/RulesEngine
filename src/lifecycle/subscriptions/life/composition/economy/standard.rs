@@ -3,6 +3,7 @@
 //! economy quote and the projected consequences in one transaction.
 use super::*;
 mod checks;
+mod choices;
 mod movement;
 
 #[derive(Deserialize)]
@@ -25,6 +26,7 @@ struct Menu {
 struct Attempt {
     form: String,
     grant: Option<String>,
+    held: Option<Value>,
     facts: Value,
 }
 pub struct Standard {
@@ -94,7 +96,30 @@ impl Standard {
         })
     }
 
-    pub fn project(&self, input: Value) -> Result<Value> {
+    pub fn evaluate(
+        &self,
+        life: &Life,
+        policy: &crate::damage::allocation::Policy,
+        input: Value,
+    ) -> Result<Value> {
+        let mut output = self.project(input.clone())?;
+        let d = &mut output["result"];
+        if d["kind"] == "strike" && d["hit"] == true {
+            let facts = &input["facts"];
+            d["impact"] = impact(
+                life,
+                policy,
+                &mut facts["defender"].clone(),
+                key(&facts["target"])?,
+                &json!({"kind":d["type"]}),
+                num(&d["damage"])?,
+                yes(&d["critical"])?,
+            )?;
+        }
+        Ok(output)
+    }
+
+    fn project(&self, input: Value) -> Result<Value> {
         let q: Attempt = unpack(&input)?;
         let f = self.menu.forms.get(&q.form).ok_or(InvalidRequest)?;
         let mut op = f.operation.as_deref();
@@ -113,7 +138,24 @@ impl Standard {
         let kind = q.form.as_str();
         let t = &f.terms;
         let a = &q.facts;
+        if let Some(h) = q.held {
+            check(
+                q.grant.is_none()
+                    && h["choice"] == q.form
+                    && yes(&h["triggered"])?
+                    && yes(&h["active"])?
+                    && kind != "reserve"
+                    && (self.menu.roots.contains(&f.root) || kind == "travel"),
+            )?;
+            if kind == "cast" {
+                check(key(&h["spell"])? == key(&a["spell"])? && yes(&h["concentrating"])?)?;
+            }
+            op = Some("respond");
+        }
         let result = match kind {
+            "reserve" => choices::reserve(&self.menu, t, a)?,
+            "weapon" | "cast" | "strike" | "seize" | "displace" | "release" | "interact"
+            | "object" => choices::resolve(kind, t, a)?,
             "assist_attack" | "assist_roll" | "first_aid" | "conceal" | "discover" | "recall"
             | "request" | "ruling" | "escape" => checks::resolve(kind, t, a)?,
             "travel" | "extend" | "posture" | "evade" | "ward" | "interrupt" => {
@@ -155,4 +197,35 @@ fn alternate_uses_same_term_and_its_own_price() {
     assert_eq!(simple["operation"], "ordinary");
     assert_eq!(alt["operation"], "granted");
     assert!(ask(json!("unknown")).is_err());
+}
+
+#[test]
+fn prepared_magic_needs_payment_then_same_spell_and_concentration() {
+    let menu:Menu=unpack(&json!({"roots":["prepare","magic"],"alternatives":{},"forms":{
+        "cast":{"label":"Magic","root":"magic","operation":"Magic","terms":{}},
+        "reserve":{"label":"Ready","root":"prepare","operation":"ordinary","terms":{"until":"next_start",
+            "when":"after_trigger","response":"respond","pay_spell":"on_prepare","requires_concentration":true,"eligible_casting_time":"action"}}}})).unwrap();
+    let m = Standard {
+        menu,
+        pin: "test".into(),
+    };
+    let mut prep = json!({"form":"reserve","facts":{"trigger":"gate opens","choice":"cast","casting_time":"action","spell":"a","paid":false}});
+    assert!(m.project(prep.clone()).is_err());
+    prep["facts"]["paid"] = json!(true);
+    let v = m.project(prep).unwrap();
+    assert_eq!(v["operation"], "ordinary");
+    assert_eq!(v["result"]["value"]["spell"], "a");
+    let q = json!({"form":"cast","facts":{"spell":"a"},"held":{"choice":"cast","spell":"a","triggered":true,"active":true,"concentrating":true}});
+    assert_eq!(m.project(q.clone()).unwrap()["operation"], "respond");
+    for (k, x) in [
+        ("choice", json!("strike")),
+        ("spell", json!("b")),
+        ("triggered", json!(false)),
+        ("active", json!(false)),
+        ("concentrating", json!(false)),
+    ] {
+        let mut bad = q.clone();
+        bad["held"][k] = x;
+        assert!(m.project(bad).is_err());
+    }
 }

@@ -170,7 +170,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok()
                 .and_then(|mut v| {
                     if let Some(input) = v.get_mut("standard") {
-                        return standard.as_ref()?.project(input.take()).ok();
+                        return standard
+                            .as_ref()?
+                            .evaluate(&life, &policy, input.take())
+                            .ok();
                     }
                     if let Some(input) = v.get_mut("activate") {
                         return activations.as_ref()?.project(input.take()).ok();
