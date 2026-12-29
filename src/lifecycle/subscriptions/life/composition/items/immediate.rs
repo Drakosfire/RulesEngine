@@ -53,6 +53,7 @@ impl Factory {
         let run =
             |q: &Value| offer::execute((life, policy), key(&installed["pin"])?, id, p, q, programs);
         let ask = run(&q)?;
+        s.context = hash(&json!([s.context, ask["context"]]));
         let accept: bool = unpack(&x["accept"])?;
         check(ask["status"] == "ask" && (!accept || ask["available"] == true))?;
         q["response"] =
