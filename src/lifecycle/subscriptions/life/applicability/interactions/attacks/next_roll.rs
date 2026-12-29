@@ -15,6 +15,7 @@ pub(crate) struct Modifier {
     id: String,
     target: String,
     incoming: bool,
+    advantage: bool,
 }
 
 pub(in super::super) fn valid_roll(term: &Value, incoming: bool) -> bool {
@@ -64,6 +65,7 @@ pub(super) fn pending(
             id: item.id,
             target: item.target,
             incoming: against,
+            advantage: against,
         });
     }
     Ok(result)
@@ -82,7 +84,7 @@ pub(crate) fn apply(
         if m.target != if m.incoming { target } else { actor } {
             return true;
         }
-        if m.incoming {
+        if m.advantage {
             flags.0 = true
         } else {
             flags.1 = true
@@ -102,6 +104,57 @@ pub(crate) fn instance(id: &str, target: &str, term: &Value) -> Result<Modifier>
     Ok(Modifier {
         id: id.into(),
         target: target.into(),
+        advantage: incoming,
         incoming,
     })
+}
+
+// Host-verified situational advantage has the same authority as eligible
+// flags, but a single qualifying roll consumes it (even on cancellation).
+pub(super) fn contextual(
+    active: &mut Vec<Modifier>,
+    raw: &Value,
+    caster: &str,
+    snap: &Snapshot,
+) -> Result<()> {
+    let mut seen: Set<_> = active.iter().map(|m| m.id.clone()).collect();
+    for (id, who) in raw.as_object().ok_or(InvalidRequest)? {
+        let target: String = decode(who)?;
+        if id.trim().is_empty() || !seen.insert(id.clone()) || !snap.actors.contains_key(&target) {
+            return Err(InvalidRequest);
+        }
+        active.push(Modifier {
+            id: id.clone(),
+            incoming: target != caster,
+            target,
+            advantage: true,
+        });
+    }
+    Ok(())
+}
+
+#[test]
+fn first_qualifying_roll_only() {
+    let make = |id: &str, target: &str, incoming| Modifier {
+        id: id.into(),
+        target: target.into(),
+        incoming,
+        advantage: true,
+    };
+    let mut m = vec![make("actor", "a", false), make("ally", "b", true)];
+    let mut flags = (false, true);
+    assert_eq!(
+        apply(&mut m, "a", "c", &mut flags),
+        Set::from(["actor".into()])
+    );
+    assert_eq!(flags, (true, true));
+    let mut flags = (false, false);
+    assert_eq!(
+        apply(&mut m, "a", "b", &mut flags),
+        Set::from(["ally".into()])
+    );
+    assert!(flags.0);
+    let mut flags = (false, false);
+    assert!(apply(&mut m, "a", "b", &mut flags).is_empty());
+    assert_eq!(flags, (false, false));
 }

@@ -42,6 +42,10 @@ struct TypeAnswer {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipient {
+    // Scoped context only. Never leak the initial save's mode into
+    // concentration, a secondary check or another recipient.
+    #[serde(default)]
+    initial_advantage: bool,
     type_answer: Option<TypeAnswer>,
     observation: Option<damage::Observation>,
     scope: Scope,
@@ -469,8 +473,22 @@ impl Compiled {
                     }
                 }
             }
+            let mut initial_plan = plan.clone();
+            let mut initial_labels = conditions[id].clone();
+            if input.facts[id].initial_advantage {
+                let key = format!("context:initial:{id}");
+                initial_labels.insert(key.clone());
+                initial_plan.contributions.push(Contribution {
+                    source: key,
+                    kind: "condition".into(),
+                    rule: "initial advantage".into(),
+                    abilities: vec![],
+                    op: "advantage".into(),
+                    value: 0,
+                });
+            }
             if let Some(answer) = session.ask(
-                plan,
+                &initial_plan,
                 id,
                 Roll {
                     stage: &stage,
@@ -488,7 +506,7 @@ impl Compiled {
                 &input.facts[id],
                 &chosen[id],
                 &snap,
-                &conditions[id],
+                &initial_labels,
                 exception.as_ref(),
             )? {
                 saves.push(json!({"target":id,"success":answer["success"]}));

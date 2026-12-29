@@ -252,6 +252,9 @@ impl Attacks {
         let mut snap: Snapshot = decode(&x["base"])?;
         self.check_snapshot(life, sub, policy, &snap)?;
         let mut modifiers = next_roll::pending(self, factory, review, &snap)?;
+        if let Some(inputs) = review.get("once") {
+            next_roll::contextual(&mut modifiers, inputs, &caster, &snap)?;
+        }
         let actor = snap.actors.get(&caster).ok_or(InvalidRequest)?;
         if hash(&input.snapshot) != input.expected
             || input.snapshot["schema"] != "combat_attacks_v1"
