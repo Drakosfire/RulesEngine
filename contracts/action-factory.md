@@ -209,3 +209,21 @@ identity on a new boundary. A retracted receipt must not enter the active
 view. Reject duplicate events before mutation and recover the prior response
 at the transaction boundary. Existing releases without the port remain
 readable. No executable policy comes from the request.
+
+### Installed immediate attack sessions
+
+The attacks worker reads an optional immediate.json beside items.json.
+Require exact equipment and offer hashes before using it. Only a trusted
+host can select a verified grant, construct the owner and recipient clocks
+and submit the observed facts. The host authenticates the GM and pins
+the saved revision. The item session binds each roll to that snapshot,
+including the response and optional contribution. It can neither supply a
+new program nor change the strike after the first roll.
+
+The engine quotes and answers the same immediate offer on a copy. A
+decline has no strike. Acceptance uses the recipient's verified weapon
+through the same probe and settlement as the ordinary attack. Probe with
+one and then two faces if needed to preserve the existing advantage and
+range rules. Compute damage pools only on a hit, checking optional
+eligibility against a private ledger. Never apply both the sandbox ledger
+and the host's economy receipts. Only the latter persist.

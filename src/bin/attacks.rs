@@ -70,6 +70,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let items = if PathBuf::from(&args[1])
+            .join("immediate.json")
+            .try_exists()?
+        {
+            Some(
+                items
+                    .ok_or("Missing equipment")?
+                    .with_immediate(&read("immediate")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            items
+        };
         let economy = if PathBuf::from(&args[1]).join("economy.json").try_exists()? {
             Some(
                 life::composition::economy::Policy::admit(&read("economy")?)

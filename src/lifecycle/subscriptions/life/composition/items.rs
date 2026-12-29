@@ -3,6 +3,7 @@
 use super::*;
 use crate::action_factory::Session;
 use linked::interaction::offer;
+mod immediate;
 pub struct Factory(Value);
 
 impl Factory {
@@ -49,6 +50,9 @@ impl Factory {
         s: &mut Session,
         mut x: Value,
     ) -> Result<Value> {
+        if x["intent"] == "immediate" {
+            return self.immediate(life, policy, s, x);
+        }
         let b = &self.0["bindings"][key(&x["definition"])?];
         let program = key(&b["program"])?;
         let p = &self.0["programs"][program];
