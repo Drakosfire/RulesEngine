@@ -65,14 +65,7 @@ fn spend(
         l["light_used"][who] = json!(turn);
     } else {
         check(extra.is_none())?;
-        let mut limit = num(&t["base"])?;
-        for tier in list(&t["tiers"])? {
-            if tier["class"] == actor["class"]
-                && num(&actor["class_level"])? >= num(&tier["level"])?
-            {
-                limit = limit.max(num(&tier["count"])?);
-            }
-        }
+        let limit = economy::limit(t, actor)?;
         if l["available"]["Action"] == true {
             check(q["index"] == 0 && l["attack"]["active"] != true)?;
             l["available"]["Action"] = json!(false);
@@ -80,17 +73,8 @@ fn spend(
                 "replaceable":true,"limit":limit,"used":0,"maneuver_used":false,"turn":turn});
         }
         let attack = &mut l["attack"];
-        let used = num(&attack["used"])?;
-        check(
-            attack["turn"] == turn
-                && attack["kind"] == "Attack"
-                && attack["active"] == true
-                && attack["id"] == key(&q["parent"])?
-                && attack["limit"] == limit
-                && used < limit
-                && q["index"] == used,
-        )?;
-        attack["used"] = json!(used + 1);
+        check(attack["turn"] == turn && attack["limit"] == limit)?;
+        economy::advance(attack, q, limit)?;
         if has(w, "Light") {
             l["light"][who] = json!({"turn":turn,"slot":h["weapon"],"free":h["free_light"]==true});
         }
