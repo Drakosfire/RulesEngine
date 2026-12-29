@@ -115,6 +115,12 @@ pub(super) fn apply(
        "disadvantage":long||flag(&observed["disadvantage"])?
     }});
     check(hit.get("roll").is_none() && hit.get("critical").is_none() && hit.get("hit").is_none())?;
+    if let Some(extra) = t.get("settlement_bonus") {
+        let base = profile["bonus"].as_i64().ok_or(InvalidRequest)?;
+        test["roll"]["modifier"] = json!(base
+            .checked_add(i64::from(num(extra)?))
+            .ok_or(InvalidRequest)?);
+    }
     test["subject"] = json!(who);
     check(boundary::denied(sources, &test, actors, "reach", None)?.is_empty())?;
     let (roll, landed, crit) = context::strike(sources, actors, who, &test, t)?;

@@ -227,3 +227,18 @@ one and then two faces if needed to preserve the existing advantage and
 range rules. Compute damage pools only on a hit, checking optional
 eligibility against a private ledger. Never apply both the sandbox ledger
 and the host's economy receipts. Only the latter persist.
+
+### Before ordinary weapon settlement
+
+Install reviewed intervention programs alongside the existing item bundle.
+The host supplies one eligible grant, actor, pool, use flag and remaining
+balance on the original request. No directed attack or chained grant.
+A reachable provisional miss asks for consent. Answer [0] to pass or [1,
+opening if unknown, die face if variable]. The request binds all earlier
+answers, event, facts and installed grant digest. An opening comes from
+the table only for a bounded die pool. A fixed award requires known funds.
+
+A paid attempt returns one debit in the settlement trace even on failure.
+The host commits it with the attack. Intermediate replies never spend.
+The item path probes again using the original faces and adjusted modifier.
+All natural exceptions, damage and settlement stay on the original path.

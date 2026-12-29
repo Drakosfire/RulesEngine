@@ -339,6 +339,7 @@ fn execute(
     programs: &Value,
 ) -> Result<Value> {
     if p["ports"].get("offer").is_some() {
+        check(p["ports"]["offer"].get("settlement_bonus").is_none())?;
         return linked::interaction::offer::execute((life, policy), pin, id, p, q, programs);
     }
     key(&q["caster"])?;
