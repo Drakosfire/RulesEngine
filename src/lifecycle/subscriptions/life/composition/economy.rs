@@ -406,4 +406,5 @@ mod tests {
     }
 }
 pub mod activated;
+pub mod funding;
 pub mod standard;

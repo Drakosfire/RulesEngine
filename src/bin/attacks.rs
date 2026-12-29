@@ -104,6 +104,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let funding = if PathBuf::from(&args[1]).join("funding.json").try_exists()? {
+            Some(
+                life::composition::economy::funding::Funding::install(&read("funding")?)
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let activations = if PathBuf::from(&args[1])
             .join("activated.json")
             .try_exists()?
@@ -169,6 +177,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("funding") {
+                        return funding.as_ref()?.project(input.take()).ok();
+                    }
                     if let Some(input) = v.get_mut("standard") {
                         return standard
                             .as_ref()?
