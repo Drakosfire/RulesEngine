@@ -1,6 +1,7 @@
 //! Prices and recovery are immutable. The trusted host binds eligible sources,
 //! actor and account owners, observed balances and occurrence identity.
 use super::*;
+mod composition;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,11 +79,12 @@ impl Funding {
                     && match &c.pool {
                         Some(k) => (1..=f.accounts.get(k).ok_or(InvalidArtifact)?.capacity)
                             .contains(&c.units),
-                        None => c.units == 0 && c.turns > 0,
+                        None => c.units == 0 && (c.turns > 0 || c.effect["program"]["level"] == 0),
                     },
             )?;
             let e = &c.effect;
             check(match key(&e["kind"])? {
+                "bundle" | "program" => composition::validate(e).is_ok(),
                 "heal" => {
                     num(&e["sides"])? > 0
                         && num(&e["add"])? <= 100
@@ -108,6 +110,13 @@ impl Funding {
         Ok(f)
     }
     pub fn project(&self, input: Value) -> Result<Value> {
+        if let Some(id) = input.get("choice").and_then(Value::as_str) {
+            let c = self.choices.get(id).ok_or(InvalidRequest)?;
+            check(!matches!(key(&c.effect["kind"])?, "program" | "bundle"))?;
+        }
+        self.quote(input)
+    }
+    fn quote(&self, input: Value) -> Result<Value> {
         let q: Request = unpack(&input)?;
         let mut offers = MapOf::new();
         let mut owned = Keys::new();

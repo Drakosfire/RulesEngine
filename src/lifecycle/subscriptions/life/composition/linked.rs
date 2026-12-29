@@ -310,3 +310,49 @@ mod tests {
         assert!(check_roll(&q, &r, &json!("Wisdom"), false).is_err());
     }
 }
+
+// Restore one server-held subscription from its committed occurrence.
+// No synthetic cast, prior damage or price is needed to resume it.
+pub(super) fn resume(
+    life: &Life,
+    policy: &Policy,
+    p: &Value,
+    q: &Value,
+    event: &Value,
+    elapsed: u32,
+    dropped: bool,
+) -> Result<Value> {
+    let terms = &p["ports"]["subscriptions"];
+    let rule = &terms["granted"];
+    let actor = key(&q["caster"])?;
+    let target = key(&q["target"])?;
+    let duration = granted::duration(p, q, terms)?;
+    check(
+        rule["kind"] == "mark"
+            && elapsed < duration
+            && q["actors"][actor].is_object()
+            && q["actors"][target].is_object(),
+    )?;
+    let mut grant = json!({"actor":actor,"action":rule["action"],"target":target,"source":q["cast"],"kind":rule["kind"]});
+    if dropped {
+        grant["dropped"] = json!(0);
+    }
+    let mut state = Source {
+        life,
+        policy,
+        p,
+        q,
+        terms,
+        actors: q["actors"].clone(),
+        active: true,
+        grant,
+        spent: Set::new(),
+    };
+    key(&event["id"])?;
+    check(matches!(
+        key(&event["kind"])?,
+        "activate" | "check" | "attack" | "focus_lost" | "drop"
+    ))?;
+    let result = state.observe(event)?;
+    Ok(json!({"active":state.active,"grant":state.grant,"result":result}))
+}

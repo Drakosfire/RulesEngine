@@ -177,6 +177,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("capability") {
+                        return funding
+                            .as_ref()?
+                            .evaluate(&life, &policy, standard.as_ref()?, input.take())
+                            .ok();
+                    }
                     if let Some(input) = v.get_mut("funding") {
                         return funding.as_ref()?.project(input.take()).ok();
                     }
