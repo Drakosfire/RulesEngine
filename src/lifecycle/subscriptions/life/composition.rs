@@ -5,6 +5,7 @@ mod activation;
 mod area;
 mod bindings;
 mod contributions;
+pub mod economy;
 mod events;
 mod grant;
 pub mod items;

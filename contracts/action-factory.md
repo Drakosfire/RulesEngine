@@ -188,3 +188,24 @@ cone inclusion. No geometry or elapsed burn time is inferred.
 Verify with cargo test --locked --features controls --lib and the
 RulesIngestion composition/items paired worker replay. The installation,
 not incoming JSON, owns program integrity. Do not expose the pipe publicly.
+
+### Timed expenditure
+
+The optional economy port of h4.action/1 is an installed policy. Its
+digest guards integrity within a release. The host pins the release and
+supplies verified features, current opaque clock identities, the acting
+participant, turn owner, observed trigger and that participant's committed
+receipts in application order. None are client authority. A quote enumerates
+payment alternatives for already authorized operations. It cannot grant an
+ability, attest a trigger or commit changes. Recheck those prerequisites,
+actor evidence, stock and revision before selecting exactly one alternative.
+
+Units are integral. Only measured operations accept a variable cost. The
+first nested use pays for its parent. Later indexed uses carry the parent
+identity with zero additional parent cost. A resource key marks a limited
+occurrence, such as a loading weapon. Use the actual occurrence identity.
+Keep window identities across checkpoint and replay. Supply a different
+identity on a new boundary. A retracted receipt must not enter the active
+view. Reject duplicate events before mutation and recover the prior response
+at the transaction boundary. Existing releases without the port remain
+readable. No executable policy comes from the request.
