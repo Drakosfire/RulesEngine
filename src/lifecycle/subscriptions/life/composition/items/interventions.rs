@@ -150,6 +150,9 @@ mod tests {
         }
         let mut base = json!({"bindings":{"test":{"program":"a"}},"programs":{"a":{"schema":"h4.action/1","held":[],"ports":{"item":{}}}},"proof":{"a":"f".repeat(64)}});
         assert!(Factory::admit(&base.to_string()).is_ok());
+        let mut embedded = base.clone();
+        embedded["immediate"] = json!({});
+        assert!(Factory::admit(&embedded.to_string()).is_err());
         base["interventions"] = json!({});
         assert!(Factory::admit(&base.to_string()).is_err());
         base.as_object_mut().unwrap().remove("interventions");

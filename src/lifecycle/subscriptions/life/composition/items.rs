@@ -12,6 +12,7 @@ impl Factory {
         let data: Value = serde_json::from_str(raw).map_err(|_| InvalidArtifact)?;
         check(
             data.get("interventions").is_none()
+                && data.get("immediate").is_none()
                 && data["programs"].as_object().is_some_and(|ps| {
                     ps.values()
                         .all(|p| p["ports"]["offer"].get("settlement_bonus").is_none())
