@@ -98,6 +98,36 @@ struct Receipt {
     #[serde(default)]
     resource: Option<String>,
 }
+
+// The older offer ABI supplies a trusted class and level instead of
+// feature keys. Keep its maximum and the ordinary attack in agreement.
+pub(super) fn limit(terms: &Value, actor: &Value) -> Result<u32> {
+    let level = num(&actor["class_level"])?;
+    let mut capacity = num(&terms["base"])?;
+    for tier in list(&terms["tiers"])? {
+        if actor["class"] == tier["class"] && level >= num(&tier["level"])? {
+            capacity = capacity.max(num(&tier["count"])?);
+        }
+    }
+    Ok(capacity)
+}
+
+pub(super) fn advance(attack: &mut Value, q: &Value, maximum: u32) -> Result<()> {
+    let used = num(&attack["used"])?;
+    let capacity = num(&attack["limit"])?;
+    check(
+        attack["kind"] == "Attack"
+            && attack["active"] == true
+            && attack["id"] == q["parent"]
+            && key(&q["parent"]).is_ok()
+            && used < capacity
+            && capacity <= maximum
+            && q["index"] == used,
+    )?;
+    attack["used"] = json!(used + 1);
+    Ok(())
+}
+
 impl Policy {
     pub fn admit(raw: &str) -> Result<Self> {
         let p: Value = serde_json::from_str(raw).map_err(|_| InvalidArtifact)?;

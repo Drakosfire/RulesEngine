@@ -11,27 +11,8 @@ pub(super) fn reserve(spec: &Value, q: &Value) -> Result<Value> {
     check(turn > 0 && state["turn"] == turn && state["owner"] == who && owner["can_act"] == true)?;
     if cost["activation"] == "replace" {
         let attacks = &mut state["attack"];
-        let class_level = num(&owner["class_level"])?;
-        let mut max = num(&cost["base"])?;
-        for tier in list(&cost["tiers"])? {
-            if owner["class"] == tier["class"] && class_level >= num(&tier["level"])? {
-                max = max.max(num(&tier["count"])?);
-            }
-        }
-        let used = num(&attacks["used"])?;
-        let cap = num(&attacks["limit"])?;
-        check(
-            attacks["kind"] == "Attack"
-                && attacks["id"] == q["parent"]
-                && key(&q["parent"]).is_ok()
-                && attacks["active"] == true
-                && attacks["replaceable"] == true
-                && cap <= max
-                && used < cap
-                && q["index"] == used
-                && attacks["maneuver_used"] == false,
-        )?;
-        attacks["used"] = json!(used + 1);
+        check(attacks["replaceable"] == true && attacks["maneuver_used"] == false)?;
+        economy::advance(attacks, q, economy::limit(cost, owner)?)?;
     } else {
         check(
             cost["activation"] == "spend" && q.get("index").is_none() && q.get("parent").is_none(),
