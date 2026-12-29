@@ -4,6 +4,7 @@ use super::*;
 use crate::action_factory::Session;
 use linked::interaction::offer;
 mod immediate;
+mod interventions;
 pub struct Factory(Value);
 
 impl Factory {
@@ -51,8 +52,10 @@ impl Factory {
         mut x: Value,
     ) -> Result<Value> {
         if x["intent"] == "immediate" {
+            check(x.get("intervention").is_none())?;
             return self.immediate(life, policy, s, x);
         }
+        check(x.get("intervention").is_none() || x["intent"] == "attack")?;
         let b = &self.0["bindings"][key(&x["definition"])?];
         let program = key(&b["program"])?;
         let p = &self.0["programs"][program];
@@ -181,7 +184,15 @@ impl Factory {
             return s.pending();
         };
         q["strike"]["faces"] = roll;
-        let outcome = probe(q)?;
+        let mut outcome = probe(q)?;
+        let adjustment = self.adjust(s, &x, q, t, &outcome)?;
+        if s.pending.is_some() {
+            return s.pending();
+        }
+        if let Some(trace) = &adjustment {
+            outcome = offer::probe((life, policy), t, q, &self.0["programs"])?;
+            check(outcome["roll"]["total"] == trace["total"])?;
+        }
         if outcome["landed"] == true {
             let repeat = if outcome["critical"] == true {
                 num(&t["multiplier"])?
@@ -196,9 +207,12 @@ impl Factory {
             }
             let mut damage = json!({});
             if !pools.is_empty() {
-                let Some(v) =
-                    s.ask(json!({"kind":"damage","pools":pools,"critical":outcome["critical"]}))?
-                else {
+                let mut request =
+                    json!({"kind":"damage","pools":pools,"critical":outcome["critical"]});
+                if let Some(trace) = &adjustment {
+                    request["adjustment"] = trace.clone();
+                }
+                let Some(v) = s.ask(request)? else {
                     return s.pending();
                 };
                 let mut values = list(&v)?.iter();
@@ -212,13 +226,18 @@ impl Factory {
             }
             q["strike"]["damage"] = damage;
         }
-        offer::execute(
+        let mut result = offer::execute(
             (life, policy),
             "installed",
             program,
             &offer,
             q,
             &self.0["programs"],
-        )
+        )?;
+        if let Some(trace) = adjustment {
+            check(result["strike"]["roll"]["total"] == trace["total"])?;
+            result["intervention"] = trace;
+        }
+        Ok(result)
     }
 }
