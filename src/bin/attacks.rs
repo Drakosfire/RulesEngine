@@ -118,6 +118,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let standard = if PathBuf::from(&args[1]).join("standard.json").try_exists()? {
+            Some(
+                life::composition::economy::standard::Standard::install(
+                    &read("standard")?,
+                    economy.as_mut().ok_or("missing policy")?,
+                )
+                .map_err(|e| format!("{e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut programs = std::collections::BTreeMap::new();
         let saves = if PathBuf::from(&args[1])
             .join("multitarget.json")
@@ -158,6 +169,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(input) = v.get_mut("standard") {
+                        return standard.as_ref()?.project(input.take()).ok();
+                    }
                     if let Some(input) = v.get_mut("activate") {
                         return activations.as_ref()?.project(input.take()).ok();
                     }
