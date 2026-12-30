@@ -1,4 +1,6 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
+#[path = "attacks/eligibility.rs"]
+mod eligibility;
 #[path = "attacks/permissions.rs"]
 mod permissions;
 #[path = "attacks/progression.rs"]
@@ -78,6 +80,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let (choices, windows) = choices
+            .map(|(selection, windows)| (Some(selection), windows))
+            .unwrap_or_default();
         // Only names from the admitted composition artifact may select files.
         // Attack-only releases remain compatible with this worker.
         let factory = if PathBuf::from(&args[1]).join("factory.json").try_exists()? {
@@ -223,12 +228,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         return progression.as_ref()?.lookup(v["rank_lookup"].take());
                     }
-                    let resolve = |context| progression.as_ref()?.quantities(context);
+                    if v.get("funding_sources").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return windows
+                            .as_ref()?
+                            .lookup(progression.as_ref()?, v["funding_sources"].take());
+                    }
                     if v.get("capability").is_some() || v.get("funding").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
                         }
                         let schedule = funding.as_ref()?;
+                        let field = if v.get("capability").is_some() {
+                            "capability"
+                        } else {
+                            "funding"
+                        };
+                        let requested = v[field]["sources"].clone();
+                        let resolve = |context| match &windows {
+                            Some(w) => w.authorize(progression.as_ref()?, context, &requested),
+                            None => progression.as_ref()?.quantities(context),
+                        };
                         if let Some(input) = v.get_mut("capability") {
                             let reference = standard.as_ref()?;
                             return schedule
