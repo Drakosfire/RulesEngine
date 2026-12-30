@@ -82,6 +82,46 @@ impl Set {
     }
 }
 
+// A current observation carries no claim about the previous set or how it changed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in super::super) struct Roster {
+    source: String,
+    cantrips: Vec<String>,
+    prepared: Set,
+}
+
+impl Selection {
+    pub(in super::super) fn roster(
+        &self,
+        snapshot: &Roster,
+        pools: &Pools,
+        local: &BTreeMap<String, &Row>,
+    ) -> Option<Value> {
+        let key = &snapshot.source;
+        let row = local.get(key)?;
+        let src = self.sources.get(key)?;
+        let free: BTreeSet<_> = snapshot.cantrips.iter().map(String::as_str).collect();
+        if free.len() != snapshot.cantrips.len()
+            || free.len() != src.free_count(row)? as usize
+            || free.iter().any(|id| src.options.get(*id) != Some(&0))
+        {
+            return None;
+        }
+        let selected = snapshot.prepared.check(key, src, row, pools)?;
+        let describe = |ids: BTreeSet<&str>| {
+            ids.into_iter()
+                .map(|id| {
+                    let label = self.labels.get(id)?;
+                    let tier = src.options.get(id)?;
+                    Some(json!({"id":id,"label":label,"tier":tier}))
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        Some(json!({"source":key, "cantrips":describe(free)?, "prepared":describe(selected)?}))
+    }
+}
+
 impl Selection {
     pub(in super::super) fn windows(&self, local: &BTreeMap<String, &Row>) -> Option<Value> {
         let changes = self.changes.as_ref()?;

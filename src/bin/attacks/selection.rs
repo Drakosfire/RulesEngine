@@ -3,7 +3,7 @@ use super::{capacity::Pools, json, BTreeMap, BTreeSet, Deserialize, Track, Value
 
 #[path = "revisions.rs"]
 mod revisions;
-pub(super) use revisions::Proposal;
+pub(super) use revisions::{Proposal, Roster};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,15 @@ pub(super) struct Selection {
 type Row = BTreeMap<String, Option<String>>;
 fn count(row: &Row, field: &str) -> Option<u32> {
     row.get(field)?.as_ref()?.parse().ok().filter(|&n| n > 0)
+}
+
+impl Source {
+    fn free_count(&self, row: &Row) -> Option<u32> {
+        match &self.cantrips {
+            Some(f) => count(row, f),
+            None => Some(0),
+        }
+    }
 }
 
 impl Selection {
@@ -79,10 +88,7 @@ impl Selection {
                 continue;
             };
             let ceiling = pools.local_ceiling(key, row)?;
-            let free = match &s.cantrips {
-                Some(f) => count(row, f)?,
-                None => 0,
-            };
+            let free = s.free_count(row)?;
             let mut options = BTreeMap::new();
             for (id, &tier) in &s.options {
                 let status = if tier == 0 {
