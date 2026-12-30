@@ -1,6 +1,6 @@
 //! Resolve witnessed choices below earned headings. Silence is not a selection.
 use super::{json, BTreeMap, BTreeSet, Deserialize, Digest, Progression, Sha256, Value};
-const PIN: &str = "b9c00f26b6e3ef78370a5e8e38a76fe7d57ae979d7c8798c7bd73c8901c3bc2f";
+pub(super) const PIN: &str = "b9c00f26b6e3ef78370a5e8e38a76fe7d57ae979d7c8798c7bd73c8901c3bc2f";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,12 @@ pub(super) struct Group {
     options: BTreeMap<String, String>,
     consequences: BTreeMap<String, Consequence>,
     replace: Option<BTreeMap<String, String>>,
+}
+
+impl Group {
+    pub(super) fn contains(&self, track: &str, option: &str) -> bool {
+        self.track == track && self.options.contains_key(option)
+    }
 }
 
 type Observations = Vec<(String, Vec<String>)>;
