@@ -227,3 +227,25 @@ replacements to the host before commit. The host owns event consumption,
 other subscriptions and persistence. No scheduler, automatic geometry,
 production admission or write authority. Unknown ordering must hold.
 Run `cargo test --features controls` and the five cross-repo control cases.
+
+### Progression coordinates
+
+When the approved progression.json from the RulesIngestion rank comparison
+is present, the existing attacks worker accepts an optional rank lookup.
+The file pin admits the complete program before the first request.
+Missing programs leave all previous calls unchanged. A different artifact
+at that path refuses startup.
+
+Send one aggregate threshold question or an ordered set of named ranks
+with an independently supplied total. For example
+
+```json
+{"rank_lookup":{"points":6500}}
+{"rank_lookup":{"ranks":[["bard",4],["fighter",2]],"total":6}}
+```
+
+The first reply supplies the last attained threshold and bonus with
+empty tracks. The second carries the aggregate values and the two local
+rows. Printed blanks remain null. These coordinates cannot authorize
+a character build, prepare a spell, choose a subclass or spend a resource.
+A client must bind the applicable rules and sheet revision separately.

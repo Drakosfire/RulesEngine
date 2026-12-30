@@ -1,6 +1,8 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
 #[path = "attacks/permissions.rs"]
 mod permissions;
+#[path = "attacks/progression.rs"]
+mod progression;
 use rulesengine::{
     damage::allocation,
     lifecycle::subscriptions::{
@@ -26,6 +28,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        let progression = if PathBuf::from(&args[1])
+            .join("progression.json")
+            .try_exists()?
+        {
+            Some(
+                progression::Progression::admit(&read("progression")?)
+                    .ok_or("progression bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         let mut permissions = if PathBuf::from(&args[1])
             .join("permissions.json")
             .try_exists()?
@@ -188,6 +201,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("rank_lookup").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return progression.as_ref()?.lookup(v["rank_lookup"].take());
+                    }
                     if let Some(input) = v.get_mut("capability") {
                         return funding
                             .as_ref()?
