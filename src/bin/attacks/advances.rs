@@ -43,6 +43,11 @@ struct History {
     steps: Vec<(Selection, Option<Scores>)>,
 }
 
+// Mutable JSON indexing would insert a phantom decision on completed histories.
+fn pending_options(reply: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+    reply.get_mut("next")?.get_mut("allowed")?.as_object_mut()
+}
+
 impl Rule {
     fn grant(&self, mut values: Scores, delta: &Scores) -> Option<Scores> {
         let mut shape: Vec<_> = delta.values().copied().collect();
@@ -182,7 +187,7 @@ impl Advances {
                 _ => return None,
             }
         }
-        if let Some(options) = reply["next"]["allowed"].as_object_mut() {
+        if let Some(options) = pending_options(&mut reply) {
             for (id, option) in options {
                 if let Some(key) = self.selected.get(id) {
                     let rule = self.rules.get(key)?;
@@ -202,6 +207,21 @@ impl Advances {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inspecting_pending_options_never_creates_a_decision() {
+        for mut reply in [
+            json!({"complete":true,"obtained":[]}),
+            json!({"pending_branch":3}),
+        ] {
+            let before = reply.clone();
+            assert!(pending_options(&mut reply).is_none());
+            assert_eq!(reply, before);
+        }
+        let mut reply = json!({"next":{"allowed":{"a":{}}}});
+        pending_options(&mut reply).unwrap().get_mut("a").unwrap()["allocation"] = json!(1);
+        assert_eq!(reply["next"]["allowed"]["a"]["allocation"], 1);
+    }
+
     fn values(a: usize, b: usize) -> Scores {
         BTreeMap::from([("lift".to_string(), a), ("range".to_string(), b)])
     }
