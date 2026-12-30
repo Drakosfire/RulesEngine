@@ -4,6 +4,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "allowances.rs"]
+mod allowances;
+const ALLOWANCE_PIN: &str = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d";
 #[path = "branches.rs"]
 mod branches;
 #[path = "capacity.rs"]
@@ -126,11 +129,17 @@ pub struct Progression {
     branches: Option<branches::Schedules>,
     growth: Option<growth::Profile>,
     training: Option<training::Profile>,
+    allowances: Option<allowances::Allowances>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Limits {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        allowances: bool,
+    },
     Training {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -196,6 +205,7 @@ impl Progression {
             && hash != BRANCH_PIN
             && hash != GROWTH_PIN
             && hash != TRAINING_PIN
+            && hash != ALLOWANCE_PIN
         {
             return None;
         }
@@ -253,6 +263,9 @@ impl Progression {
             profile.growth.as_ref()?;
             training.validate(&profile.tracks)?;
         }
+        if let Some(limits) = &profile.allowances {
+            limits.validate(&profile.tracks)?;
+        }
         Some(profile)
     }
 
@@ -268,7 +281,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Training { ranks, total, .. }
+            Request::Limits { ranks, total, .. }
+            | Request::Training { ranks, total, .. }
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
@@ -296,6 +310,12 @@ impl Progression {
                 total
             }
         };
+        if let Request::Limits { allowances, .. } = &query {
+            if !allowances {
+                return None;
+            }
+            return self.allowances.as_ref()?.lookup(&local);
+        }
         if let Request::Training {
             ranks, training, ..
         } = &query
@@ -377,6 +397,45 @@ mod tests {
     fn example() -> Value {
         json!({"aggregate":"sum","levels":[{"threshold":0,"bonus":1},{"threshold":7,"bonus":4},{"threshold":10,"bonus":6}],
       "tracks":{"alpha":{"table":"A","rows":[{"p":null},{"p":"x"},{"p":"z"}]},"beta":{"table":"B","rows":[{"q":"1"},{"q":"3"},{"q":"7"}]}}})
+    }
+    #[test]
+    fn independent_rank_limits() {
+        let mut data = example();
+        data["tracks"]["alpha"]["rows"] = json!([{"fuel":null},{"fuel":"3"},{"fuel":"6"}]);
+        data["tracks"]["beta"]["rows"] = json!([{"fuel":"2"},{"fuel":"4"},{"fuel":"8"}]);
+        let query = json!({"ranks":[["beta",1],["alpha",2]],"total":3,"allowances":true});
+        assert!(Progression::parse(data.clone())
+            .unwrap()
+            .lookup(query.clone())
+            .is_none());
+        data["allowances"] = json!({"pilot":{"owner":"alpha","rank":2,"column":"fuel"},"crew":{"owner":"beta","rank":1,"column":"fuel"}});
+        let p = Progression::parse(data.clone()).unwrap();
+        assert_eq!(
+            p.lookup(query).unwrap(),
+            json!({"pilot":{"owner":"alpha","column":"fuel","capacity":3},"crew":{"owner":"beta","column":"fuel","capacity":2}})
+        );
+        assert_eq!(
+            p.lookup(json!({"ranks":[["alpha",1]],"total":1,"allowances":true})),
+            Some(json!({}))
+        );
+        for bad in [json!(false), json!(null), json!("true")] {
+            assert!(p
+                .lookup(json!({"ranks":[["beta",1]],"total":1,"allowances":bad}))
+                .is_none());
+        }
+        for bad in [
+            json!("0"),
+            json!("+1"),
+            json!("02"),
+            json!("65536"),
+            json!(null),
+        ] {
+            let mut changed = data.clone();
+            changed["tracks"]["alpha"]["rows"][1]["fuel"] = bad;
+            assert!(Progression::parse(changed).is_none());
+        }
+        data["allowances"]["pilot"]["rank"] = json!(1);
+        assert!(Progression::parse(data).is_none());
     }
     #[test]
     fn split_and_total() {
