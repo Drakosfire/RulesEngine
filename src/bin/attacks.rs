@@ -57,6 +57,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let skills = if PathBuf::from(&args[1])
+            .join("starting_skills.json")
+            .try_exists()?
+        {
+            Some(
+                progression::skills::Profile::admit(
+                    &read("starting_skills")?,
+                    progression.as_ref().ok_or("progression missing")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                    assignment.as_ref().ok_or("assignment missing")?,
+                )
+                .ok_or("skill bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         let mut permissions = if PathBuf::from(&args[1])
             .join("permissions.json")
             .try_exists()?
@@ -237,6 +253,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("starting_skills").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return skills
+                            .as_ref()?
+                            .lookup(progression.as_ref()?, v["starting_skills"].take());
+                    }
                     if v.get("starting_scores").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
