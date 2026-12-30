@@ -8,9 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 mod branches;
 #[path = "capacity.rs"]
 mod capacity;
+#[path = "growth.rs"]
+mod growth;
 #[path = "selection.rs"]
 mod selection;
 
+const GROWTH_PIN: &str = "31a43165ff56357ae394f8f5a5c86915759efc6e9850aba3ff6e96ecb773bea3";
 const BRANCH_PIN: &str = "6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4";
 const CHANGE_PIN: &str = "09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166";
 const SELECTION_PIN: &str = "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14";
@@ -118,11 +121,17 @@ pub struct Progression {
     pools: Option<capacity::Pools>,
     selection: Option<selection::Selection>,
     branches: Option<branches::Schedules>,
+    growth: Option<growth::Profile>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Growth {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        growth: growth::Observation,
+    },
     Milestones {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -171,6 +180,7 @@ impl Progression {
             && hash != SELECTION_PIN
             && hash != CHANGE_PIN
             && hash != BRANCH_PIN
+            && hash != GROWTH_PIN
         {
             return None;
         }
@@ -221,6 +231,9 @@ impl Progression {
         if let Some(schedules) = &profile.branches {
             schedules.validate(&profile.tracks)?;
         }
+        if let Some(profile_growth) = &profile.growth {
+            profile_growth.validate(&profile.tracks)?;
+        }
         Some(profile)
     }
 
@@ -236,7 +249,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Milestones { ranks, total, .. }
+            Request::Growth { ranks, total, .. }
+            | Request::Milestones { ranks, total, .. }
             | Request::Revise { ranks, total, .. }
             | Request::Windows { ranks, total, .. }
             | Request::Choices { ranks, total, .. }
@@ -261,6 +275,9 @@ impl Progression {
                 total
             }
         };
+        if let Request::Growth { ranks, growth, .. } = &query {
+            return self.growth.as_ref()?.lookup(ranks, growth);
+        }
         if let Request::Milestones {
             ranks, branches, ..
         } = &query
