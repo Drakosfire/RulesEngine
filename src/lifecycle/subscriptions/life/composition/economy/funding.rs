@@ -2,15 +2,16 @@
 //! actor and account owners, observed balances and occurrence identity.
 use super::*;
 mod composition;
+pub mod ranked;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Account {
     capacity: u32,
     label: String,
     recover: MapOf<String, Value>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Choice {
     action: String,
@@ -47,9 +48,12 @@ impl Funding {
     pub fn install(raw: &str) -> Result<Self> {
         let v: Value = serde_json::from_str(raw).map_err(|_| InvalidArtifact)?;
         let p = &v["program"];
+        check(v["digest"] == hash(p))?;
+        Self::parse(p)
+    }
+    fn parse(p: &Value) -> Result<Self> {
         check(
-            v["digest"] == hash(p)
-                && p["schema"] == "h4.action/1"
+            p["schema"] == "h4.action/1"
                 && p["proof"].as_str().is_some_and(|s| s.len() == 64)
                 && list(&p["held"])?.is_empty()
                 && p["ports"].as_object().is_some_and(|x| x.len() == 1),

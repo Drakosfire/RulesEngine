@@ -269,6 +269,26 @@ impl Progression {
         Some(profile)
     }
 
+    // Validate the complete coordinate once. Derive local ranks and maxima
+    // from that same input before resolving any payment.
+    pub fn quantities(&self, context: Value) -> Option<Value> {
+        context.as_object()?;
+        let Request::Ranks { ranks, total } = serde_json::from_value(context.clone()).ok()? else {
+            return None;
+        };
+        let mut query = context;
+        query["allowances"] = json!(true);
+        let mut limits = self.lookup(query)?;
+        let ranks: BTreeMap<_, _> = ranks.into_iter().collect();
+        for v in limits.as_object_mut()?.values_mut() {
+            let rank = *ranks.get(v["owner"].as_str()?)?;
+            v["rank"] = json!(rank);
+        }
+        Some(
+            json!({"total":total,"bonus":self.levels.get(total.checked_sub(1)?)?.bonus,"limits":limits}),
+        )
+    }
+
     pub fn lookup(&self, input: Value) -> Option<Value> {
         input.as_object()?;
         let query: Request = serde_json::from_value(input).ok()?;

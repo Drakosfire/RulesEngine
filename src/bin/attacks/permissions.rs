@@ -75,7 +75,11 @@ pub fn selection(table: &Value, input: Value) -> Option<Value> {
 impl Permissions {
     pub fn install(&mut self, raw: &str, read: impl Fn(&str) -> Option<String>) -> Option<Value> {
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
-        if hash(raw) != "11588529ca2c037db5d64da8b8a92f0da01ad51856d42bbfb3e5a5d1a81b8f63" {
+        // Two complete releases. Each pins its own funding file.
+        let manifest = hash(raw);
+        if manifest != "11588529ca2c037db5d64da8b8a92f0da01ad51856d42bbfb3e5a5d1a81b8f63"
+            && manifest != "5f5f8517f3a99541a3e0bb1773ab76b4ffecb2a1fafb4f97928a92044b7b2c0f"
+        {
             return None;
         }
         let data: Value = serde_json::from_str(raw).ok()?;
