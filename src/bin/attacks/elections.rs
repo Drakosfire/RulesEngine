@@ -55,9 +55,21 @@ struct Candidate {
 // An empty variant list in a domain means the selection is unqualified.
 type Selection = (String, usize, String, Option<String>);
 type Scores = BTreeMap<String, usize>;
+// The host reports the same final ranks and observed order as an
+// acquisition comparison. A score at entry is not a score at a later award.
+type Clock = BTreeMap<String, Vec<usize>>;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Path {
+    ranks: Vec<(String, usize)>,
+    order: Vec<String>,
+    branches: Vec<(String, String)>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    path: Option<Path>,
     owner: String,
     level: usize,
     branch: Option<String>,
@@ -95,13 +107,42 @@ impl Elections {
 
     pub fn lookup(&self, p: &Progression, v: Value) -> Option<Value> {
         v.as_object()?;
+        if v.get("path").is_some_and(Value::is_null) {
+            return None;
+        }
         let q: Request = serde_json::from_value(v).ok()?;
-        p.tracks.get(&q.owner)?.rows.get(q.level.checked_sub(1)?)?;
-        let coords = [(q.owner.clone(), q.level)];
-        let picks: Vec<_> = q
-            .branch
+        // Both routes feed the same evaluator. Each local coordinate points
+        // to the total level when that occurrence first became available.
+        let (clock, picks) = if let Some(path) = &q.path {
+            if q.branch.is_some() || path.order.first()? != &q.owner || path.ranks.len() < 2 {
+                return None;
+            }
+            let verified = p.lookup(json!({"ranks":path.ranks,"total":q.level,
+                "path":{"order":path.order,"observations":[]}}))?;
+            let mut clock = Clock::new();
+            for step in verified["steps"].as_array()? {
+                let at = usize::try_from(step[0].as_u64()?).ok()?;
+                clock
+                    .entry(step[1].as_str()?.to_owned())
+                    .or_default()
+                    .push(at);
+            }
+            (clock, path.branches.clone())
+        } else {
+            p.tracks.get(&q.owner)?.rows.get(q.level.checked_sub(1)?)?;
+            let picks = q
+                .branch
+                .iter()
+                .map(|k| (q.owner.clone(), k.clone()))
+                .collect();
+            (
+                Clock::from([(q.owner.clone(), (1..=q.level).collect())]),
+                picks,
+            )
+        };
+        let coords: Vec<_> = clock
             .iter()
-            .map(|k| (q.owner.clone(), k.clone()))
+            .map(|(k, levels)| (k.clone(), levels.len()))
             .collect();
         let timeline = p.branches.as_ref()?.lookup(&coords, &picks)?;
         let axes = &p.training.as_ref()?.axes;
@@ -114,10 +155,10 @@ impl Elections {
                 offsets.get(score.checked_sub(1)?)?;
             }
         }
-        self.resolve(&q, &timeline[&q.owner])
+        self.resolve(&q, &timeline, &clock)
     }
 
-    fn resolve(&self, q: &Request, track: &Value) -> Option<Value> {
+    fn resolve(&self, q: &Request, timeline: &Value, clock: &Clock) -> Option<Value> {
         let mut obtained = Vec::new();
         let mut windows = Vec::new();
         let Award::Fixed {
@@ -165,9 +206,14 @@ impl Elections {
             }
         }
         let mut earned = BTreeMap::new();
-        for e in track["occurrences"].as_array()? {
-            let rank = usize::try_from(e["rank"].as_u64()?).ok()?;
-            earned.entry(e["anchor"].as_str()?).or_insert(rank);
+        for (owner, levels) in clock {
+            for e in timeline.get(owner)?["occurrences"].as_array()? {
+                let rank = usize::try_from(e["rank"].as_u64()?).ok()?;
+                let at = *levels.get(rank.checked_sub(1)?)?;
+                earned
+                    .entry((owner.as_str(), e["anchor"].as_str()?))
+                    .or_insert(at);
+            }
         }
         for (key, award) in &self.awards {
             let Award::Rank {
@@ -182,17 +228,19 @@ impl Elections {
             else {
                 continue;
             };
-            if class != &q.owner {
+            let Some(levels) = clock.get(class) else {
                 continue;
-            }
-            for &rank in ranks.iter().filter(|&&r| r <= q.level) {
+            };
+            let track = timeline.get(class)?;
+            for &local in ranks.iter().filter(|&&r| r <= levels.len()) {
+                let rank = *levels.get(local.checked_sub(1)?)?;
                 let pending = owner != class && track["pending"].as_bool()?;
                 if !pending {
-                    if owner != class && q.branch.as_ref() != Some(owner) {
+                    if owner != class && track["selected"].as_str() != Some(owner.as_str()) {
                         continue;
                     }
                     if !track["occurrences"].as_array()?.iter().any(|e| {
-                        e["anchor"] == *anchor && e["rank"] == rank && e["owner"] == *owner
+                        e["anchor"] == *anchor && e["rank"] == local && e["owner"] == *owner
                     }) {
                         return None;
                     }
@@ -242,10 +290,9 @@ impl Elections {
                     || rank < option.level
                     || (!option.features.is_empty()
                         && !option.features.iter().any(|(owner, anchor)| {
-                            owner == &q.owner
-                                && earned
-                                    .get(anchor.as_str())
-                                    .is_some_and(|when| *when <= rank)
+                            earned
+                                .get(&(owner.as_str(), anchor.as_str()))
+                                .is_some_and(|when| *when <= rank)
                         }))
                 {
                     continue;
@@ -342,7 +389,13 @@ mod tests {
         let data = crew();
         let track = json!({"pending":false,"occurrences":[{"rank":1,"anchor":"b"},{"rank":2,"anchor":"a","owner":"pilot"},{"rank":5,"anchor":"a","owner":"pilot"}]});
         let mut q:Request=serde_json::from_value(json!({"owner":"pilot","level":5,"background":"yard","lineage":"crew","observations":[[5,{"speed":6}]],"chosen":[]})).unwrap();
-        let ask = |q: &Request| data.resolve(q, &track);
+        let ask = |q: &Request| {
+            data.resolve(
+                q,
+                &json!({"pilot":track}),
+                &Clock::from([("pilot".into(), (1..=5).collect())]),
+            )
+        };
         assert_eq!(
             ask(&q).unwrap()["next"]["allowed"]["rescue"]["variants"],
             json!(["air"])
@@ -364,5 +417,39 @@ mod tests {
         q.chosen.clear();
         q.observations.push((2, BTreeMap::new()));
         assert!(ask(&q).is_none());
+    }
+
+    #[test]
+    fn eligibility_reads_the_acquired_prefix_across_sources() {
+        let mut data = crew();
+        let lift = data.options.get_mut("lift").unwrap();
+        lift.features = vec![("engineer".into(), "b".into())];
+        lift.level = 3;
+        let track = json!({"pilot":{"pending":false,"occurrences":[{"rank":1,"anchor":"b"},
+           {"rank":2,"anchor":"a","owner":"pilot"}]},
+           "engineer":{"pending":false,"occurrences":[{"rank":1,"anchor":"b"}]}});
+        let mut q: Request = serde_json::from_value(json!({"owner":"pilot","level":3,
+            "background":"yard","observations":[[3,{"focus":5}]],"chosen":[]}))
+        .unwrap();
+        let query = |q: &Request, seats: Vec<usize>, other| {
+            data.resolve(
+                q,
+                &track,
+                &Clock::from([("pilot".into(), seats), ("engineer".into(), vec![other])]),
+            )
+        };
+        let result = query(&q, vec![1, 3], 2).unwrap();
+        assert_eq!(result["next"]["id"], json!(["seat", 3]));
+        assert!(result["next"]["allowed"].get("lift").is_some());
+        assert!(query(&q, vec![1, 2], 3).is_none());
+        q.observations[0].0 = 2;
+        assert!(query(&q, vec![1, 2], 3).unwrap()["next"]["allowed"]
+            .get("lift")
+            .is_none());
+        data.options.get_mut("lift").unwrap().level = 2;
+        let early = Clock::from([("pilot".into(), vec![1, 2]), ("engineer".into(), vec![3])]);
+        assert!(data.resolve(&q, &track, &early).unwrap()["next"]["allowed"]
+            .get("lift")
+            .is_none());
     }
 }
