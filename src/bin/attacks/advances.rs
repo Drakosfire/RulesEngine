@@ -1,7 +1,9 @@
 //! Replay from an admitted assignment. Never accept host-calculated eligibility or totals.
 use super::{
-    elections::Elections, json, scores::Assignment, BTreeMap, Deserialize, Digest, Progression,
-    Sha256, Value,
+    elections::{Elections, Path, Request, Scope},
+    json,
+    scores::Assignment,
+    BTreeMap, Deserialize, Digest, Progression, Sha256, Value,
 };
 
 const PIN: &str = "dd51ebdbcbc5f747e7642230102c9cd3e0106437192c40d0a6189ae3277866d3";
@@ -35,6 +37,7 @@ struct At {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct History {
+    path: Option<Path>,
     starting: Value,
     owner: String,
     level: usize,
@@ -99,7 +102,10 @@ impl Advances {
         value: Value,
     ) -> Option<Value> {
         value.as_object()?;
-        if value.get("gains").is_some_and(Value::is_null) {
+        if ["gains", "path"]
+            .iter()
+            .any(|k| value.get(*k).is_some_and(Value::is_null))
+        {
             return None;
         }
         let h: History = serde_json::from_value(value).ok()?;
@@ -110,22 +116,28 @@ impl Advances {
         let table = &growth.modifiers;
         let initial = growth.offset(&scores)?;
         let mut offsets = BTreeMap::new();
-        let branches = h
-            .branch
-            .iter()
-            .map(|b| (h.owner.clone(), b.clone()))
-            .collect::<Vec<_>>();
-        let schedule = p
-            .branches
-            .as_ref()?
-            .lookup(&[(h.owner.clone(), h.level)], &branches)?;
-        let timeline = &schedule[&h.owner];
+        let mut q = Request {
+            path: h.path,
+            owner: h.owner,
+            level: h.level,
+            branch: h.branch,
+            background,
+            lineage: h.lineage,
+            observations: Vec::new(),
+            chosen: Vec::new(),
+        };
+        let scope = Scope::checked(p, &q)?;
+        let mut history = BTreeMap::from([(0, scores.clone())]);
         let mut due = BTreeMap::new();
         for (key, at) in &self.scheduled {
-            if at.track != h.owner || at.rank > h.level {
+            let Some(levels) = scope.clock.get(&at.track) else {
                 continue;
-            }
-            if at.owner != at.track && h.branch.as_ref() != Some(&at.owner) {
+            };
+            let Some(&level) = levels.get(at.rank.checked_sub(1)?) else {
+                continue;
+            };
+            let timeline = scope.timeline.get(&at.track)?;
+            if at.owner != at.track && timeline["selected"].as_str() != Some(&at.owner) {
                 if timeline["pending"] == true {
                     return None;
                 }
@@ -136,23 +148,14 @@ impl Advances {
                     && row["owner"] == at.owner
                     && row["rank"] == at.rank
                     && row["title"] == at.label
-            }) || due.insert(at.rank, key).is_some()
+            }) || due.insert(level, key).is_some()
             {
                 return None;
             }
         }
         let mut ledger = Vec::new();
-        let mut choices: Vec<Selection> = Vec::new();
-        let mut observations = Vec::new();
         let mut steps = h.steps.into_iter();
-        let lookup = |choices: &[Selection], observations: &[(usize, Scores)]| {
-            e.lookup(
-                p,
-                json!({"owner":h.owner,"level":h.level,"branch":h.branch,"background":background,
-                "lineage":h.lineage,"chosen":choices,"observations":observations}),
-            )
-        };
-        let mut reply = lookup(&choices, &observations)?;
+        let mut reply = e.check(p, &q, &scope)?;
         loop {
             let next = reply["next"]["id"]
                 .get(1)
@@ -172,12 +175,13 @@ impl Advances {
                 if offsets.insert(rank, growth.offset(&scores)?).is_some() {
                     return None;
                 }
+                history.insert(rank, scores.clone());
                 ledger.push(json!({"source":key,"rank":rank,"delta":delta,"scores":scores}));
                 due.pop_first();
             }
             if let Some(rank) = next.filter(|_| reply.get("next").is_some()) {
-                observations.push((rank, scores.clone()));
-                reply = lookup(&choices, &observations)?;
+                q.observations.push((rank, scores.clone()));
+                reply = e.check(p, &q, &scope)?;
             }
             let Some((selection, delta)) = steps.next() else {
                 break;
@@ -185,9 +189,9 @@ impl Advances {
             if next != Some(selection.1) || reply["next"]["id"][0] != selection.0 {
                 return None;
             }
-            choices.push(selection.clone());
+            q.chosen.push(selection.clone());
             // Verify before changing any score, even if the grant could meet its own prerequisite.
-            reply = lookup(&choices, &observations)?;
+            reply = e.check(p, &q, &scope)?;
             match (self.selected.get(&selection.2), delta) {
                 (Some(key), Some(change)) => {
                     scores = self.rules.get(key)?.grant(scores, &change)?;
@@ -197,6 +201,7 @@ impl Advances {
                     {
                         return None;
                     }
+                    history.insert(selection.1, scores.clone());
                     ledger.push(json!({"source":selection.0,"rank":selection.1,"choice":selection.2,"delta":change,"scores":scores}));
                 }
                 (None, None) => (),
@@ -218,11 +223,19 @@ impl Advances {
         }
         let mut result =
             json!({"eligibility":reply,"changes":ledger,"scores":scores,"modifiers":modifiers});
+        if let Some(path) = &q.path {
+            if reply["complete"] == true {
+                result["entries"] = path.compare(p, &history)?;
+            }
+            if h.gains.is_some() {
+                return None;
+            }
+        }
         if let Some(gains) = h.gains {
             if !reply.get("complete")?.as_bool()? {
                 return None;
             }
-            result["growth"] = growth.history(&h.owner, h.level, initial, offsets, &gains)?;
+            result["growth"] = growth.history(&q.owner, h.level, initial, offsets, &gains)?;
         }
         Some(result)
     }
