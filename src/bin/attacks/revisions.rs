@@ -1,0 +1,137 @@
+//! Check complete proposed sets only. No actor state, grant or permission.
+use super::{count, json, BTreeMap, BTreeSet, Deserialize, Pools, Row, Selection, Track, Value};
+use serde::Serialize;
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Event {
+    Advance,
+    Refresh,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Limit {
+    One,
+    All,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Rule {
+    event: Event,
+    limit: Limit,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Moment {
+    Initial,
+    Advance,
+    Refresh,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Set {
+    selected: Vec<String>,
+    // Positive observations at this boundary, not a complete library.
+    collection: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in super::super) struct Proposal {
+    source: String,
+    moment: Moment,
+    before: Option<Set>,
+    after: Set,
+}
+
+impl Set {
+    fn check(
+        &self,
+        key: &str,
+        src: &super::Source,
+        row: &Row,
+        pools: &Pools,
+    ) -> Option<BTreeSet<&str>> {
+        let ceiling = pools.local_ceiling(key, row)?;
+        let eligible = |id: &str| src.options.get(id).is_some_and(|&t| t > 0 && t <= ceiling);
+        let selected: BTreeSet<_> = self.selected.iter().map(String::as_str).collect();
+        if selected.len() != self.selected.len()
+            || selected.len() != count(row, &src.prepared)? as usize
+            || selected.iter().any(|id| !eligible(id))
+        {
+            return None;
+        }
+        match (&self.collection, src.requires_collection) {
+            (Some(ids), true) => {
+                let known: BTreeSet<_> = ids.iter().map(String::as_str).collect();
+                if known.len() != ids.len()
+                    || !selected.is_subset(&known)
+                    || known.iter().any(|id| !eligible(id))
+                {
+                    return None;
+                }
+            }
+            (None, false) => {}
+            _ => return None,
+        }
+        Some(selected)
+    }
+}
+
+impl Selection {
+    pub(in super::super) fn windows(&self, local: &BTreeMap<String, &Row>) -> Option<Value> {
+        let changes = self.changes.as_ref()?;
+        let rules: BTreeMap<_, _> = changes
+            .iter()
+            .filter(|(key, _)| local.contains_key(*key))
+            .collect();
+        Some(json!(rules))
+    }
+
+    // The request identifies the resulting rank. Advance means one local
+    // step, even if another track would have offered more capacity.
+    pub(in super::super) fn revise(
+        &self,
+        proposal: &Proposal,
+        ranks: &[(String, usize)],
+        tracks: &BTreeMap<String, Track>,
+        pools: &Pools,
+    ) -> Option<Value> {
+        let key = &proposal.source;
+        let policy = self.changes.as_ref()?.get(key)?;
+        let src = self.sources.get(key)?;
+        let rank = ranks.iter().find(|(id, _)| id == key)?.1;
+        let rows = &tracks.get(key)?.rows;
+        let at = rank.checked_sub(1)?;
+        let current = rows.get(at)?;
+        let after = proposal.after.check(key, src, current, pools)?;
+        let (before, event) = match (&proposal.moment, &proposal.before) {
+            (Moment::Initial, None) if at == 0 => (BTreeSet::new(), None),
+            (Moment::Advance, Some(old)) => (
+                old.check(key, src, rows.get(at.checked_sub(1)?)?, pools)?,
+                Some(Event::Advance),
+            ),
+            (Moment::Refresh, Some(old)) => {
+                (old.check(key, src, current, pools)?, Some(Event::Refresh))
+            }
+            _ => return None,
+        };
+        let allowance = if event != Some(policy.event) {
+            0
+        } else {
+            match policy.limit {
+                Limit::All => before.len(),
+                Limit::One => 1,
+            }
+        };
+        let removed = before.difference(&after).count();
+        let growth = after.len().checked_sub(before.len())?;
+        Some(
+            json!({"within_limit":removed<=allowance,"removed":removed,"growth":growth,"allowance":allowance}),
+        )
+    }
+}
