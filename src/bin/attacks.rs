@@ -73,6 +73,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let grants = if PathBuf::from(&args[1])
+            .join("training_grants.json")
+            .try_exists()?
+        {
+            Some(
+                progression::skills::grants::Grants::admit(
+                    &read("training_grants")?,
+                    skills.as_ref().ok_or("skills missing")?,
+                )
+                .ok_or("training grants bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         let mut permissions = if PathBuf::from(&args[1])
             .join("permissions.json")
             .try_exists()?
@@ -253,6 +267,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("training_grants").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return grants.as_ref()?.lookup(
+                            progression.as_ref()?,
+                            skills.as_ref()?,
+                            v["training_grants"].take(),
+                        );
+                    }
                     if v.get("starting_skills").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
