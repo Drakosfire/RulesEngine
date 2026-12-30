@@ -7,7 +7,7 @@ use super::{json, BTreeMap, Deserialize, Track, Value};
 pub(super) struct Profile {
     sources: BTreeMap<String, Term>,
     attribute: String,
-    modifiers: Vec<i32>,
+    pub(super) modifiers: Vec<i32>,
     minimum: i32,
     units: usize,
     initial: String,
