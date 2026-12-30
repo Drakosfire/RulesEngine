@@ -21,6 +21,8 @@ const ALLOWANCE_PIN: &str = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731
 mod branches;
 #[path = "capacity.rs"]
 mod capacity;
+#[path = "collections.rs"]
+mod collections;
 #[path = "fixed.rs"]
 mod fixed;
 #[path = "growth.rs"]
@@ -134,6 +136,8 @@ struct Track {
 pub struct Progression {
     #[serde(skip)]
     fixed: Option<Vec<fixed::Grant>>,
+    #[serde(skip)]
+    collections: Option<Vec<collections::Rule>>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -178,6 +182,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    Collection {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        collection: collections::Inquiry,
     },
     Fixed {
         ranks: Vec<(String, usize)>,
@@ -365,6 +374,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Collection { ranks, total, .. }
             | Request::Fixed { ranks, total, .. }
             | Request::Roster { ranks, total, .. }
             | Request::FreeRevise { ranks, total, .. }
@@ -432,6 +442,12 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Collection {
+            ranks, collection, ..
+        } = &query
+        {
+            return self.collection(ranks, collection);
         }
         if let Request::Fixed {
             ranks,

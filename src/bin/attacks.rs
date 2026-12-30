@@ -68,6 +68,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .ok_or("fixed choice bundle mismatch")?;
         }
+        if PathBuf::from(&args[1])
+            .join("collections.json")
+            .try_exists()?
+        {
+            progression
+                .as_mut()
+                .ok_or("progression missing")?
+                .attach_collections(
+                    &read("collections")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                )
+                .ok_or("collection bundle mismatch")?;
+        }
         let assignment = if PathBuf::from(&args[1])
             .join("starting_scores.json")
             .try_exists()?
