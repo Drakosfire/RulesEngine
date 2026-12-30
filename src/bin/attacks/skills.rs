@@ -2,6 +2,9 @@
 //! These are baselines, before other grants or situational modifiers.
 use super::{json, BTreeMap, BTreeSet, Deserialize, Digest, Progression, Sha256, Value};
 
+#[path = "grants.rs"]
+pub mod grants;
+
 const PIN: &str = "ba0d2379e267f2e46a9df71ff6e82192f075adae0c690da09c94a62908a6e48f";
 
 #[derive(Deserialize)]
@@ -106,6 +109,16 @@ impl Profile {
     fn resolve(&self, axes: &[String], offsets: &[i32], bonus: i32, value: Value) -> Option<Value> {
         value.as_object()?;
         let input: Input = serde_json::from_value(value).ok()?;
+        self.baseline(axes, offsets, bonus, input)
+    }
+
+    fn baseline(
+        &self,
+        axes: &[String],
+        offsets: &[i32],
+        bonus: i32,
+        input: Input,
+    ) -> Option<Value> {
         let offer = self.choices.get(&input.owner)?;
         let fixed = self.fixed.get(&input.domain)?;
         let selected: BTreeSet<_> = input.selected.iter().collect();
