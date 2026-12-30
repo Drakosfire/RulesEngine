@@ -10,6 +10,7 @@ use rulesengine::{
         life::{self, applicability},
     },
 };
+use sha2::{Digest, Sha256};
 use std::io::{self, BufRead, Write};
 use std::{env, fs, path::PathBuf};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -28,14 +29,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        let mut rank_digest = None;
         let progression = if PathBuf::from(&args[1])
             .join("progression.json")
             .try_exists()?
         {
-            Some(
-                progression::Progression::admit(&read("progression")?)
-                    .ok_or("progression bundle mismatch")?,
-            )
+            let raw = read("progression")?;
+            rank_digest = Some(format!("{:x}", Sha256::digest(raw.as_bytes())));
+            Some(progression::Progression::admit(&raw).ok_or("progression bundle mismatch")?)
         } else {
             None
         };
@@ -54,12 +55,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        // Validate and install the same funding bytes, including during a release swap.
+        let funding_raw = if PathBuf::from(&args[1]).join("funding.json").try_exists()? {
+            Some(read("funding")?)
+        } else {
+            None
+        };
         let choices = if PathBuf::from(&args[1]).join("binding.json").try_exists()? {
             Some(
                 permissions
                     .as_mut()
                     .ok_or("binding needs permissions")?
-                    .install(&read("binding")?, |k| read(k).ok())
+                    .install(&read("binding")?, |k| {
+                        if k == "funding" {
+                            funding_raw.clone()
+                        } else {
+                            read(k).ok()
+                        }
+                    })
                     .ok_or("binding release mismatch")?,
             )
         } else {
@@ -128,10 +141,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
-        let funding = if PathBuf::from(&args[1]).join("funding.json").try_exists()? {
+        let funding = if let Some(raw) = funding_raw {
             Some(
-                life::composition::economy::funding::Funding::install(&read("funding")?)
-                    .map_err(|e| format!("{e:?}"))?,
+                life::composition::economy::funding::ranked::Schedule::install(
+                    &raw,
+                    rank_digest.as_deref().filter(|_| choices.is_some()),
+                )
+                .map_err(|e| format!("{e:?}"))?,
             )
         } else {
             None
@@ -207,14 +223,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         return progression.as_ref()?.lookup(v["rank_lookup"].take());
                     }
-                    if let Some(input) = v.get_mut("capability") {
-                        return funding
-                            .as_ref()?
-                            .evaluate(&life, &policy, standard.as_ref()?, input.take())
+                    let resolve = |context| progression.as_ref()?.quantities(context);
+                    if v.get("capability").is_some() || v.get("funding").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        let schedule = funding.as_ref()?;
+                        if let Some(input) = v.get_mut("capability") {
+                            let reference = standard.as_ref()?;
+                            return schedule
+                                .run(input.take(), resolve, |bound, q| {
+                                    bound.evaluate(&life, &policy, reference, q)
+                                })
+                                .ok();
+                        }
+                        return schedule
+                            .run(v["funding"].take(), resolve, |bound, q| bound.project(q))
                             .ok();
-                    }
-                    if let Some(input) = v.get_mut("funding") {
-                        return funding.as_ref()?.project(input.take()).ok();
                     }
                     if let Some(input) = v.get_mut("standard") {
                         return standard
