@@ -31,6 +31,8 @@ mod equipment_training;
 mod fixed;
 #[path = "growth.rs"]
 mod growth;
+#[path = "ranked_selection.rs"]
+mod ranked_selection;
 #[path = "training.rs"]
 mod training;
 const TRAINING_PIN: &str = "e6a99904b8da18e1cf6fb9f1a75e4e1d1f359f0bd69f7017029ad50dc715a352";
@@ -146,6 +148,8 @@ pub struct Progression {
     alternatives: Option<BTreeMap<String, alternatives::Group>>,
     #[serde(skip)]
     equipment_training: Option<equipment_training::Terms>,
+    #[serde(skip)]
+    ranked_selection: Option<ranked_selection::Domains>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -190,6 +194,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    RankedSelection {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        ranked_selection: ranked_selection::Observation,
     },
     EquipmentTraining {
         ranks: Vec<(String, usize)>,
@@ -392,6 +401,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::RankedSelection { ranks, total, .. }
             | Request::EquipmentTraining { ranks, total, .. }
             | Request::Alternatives { ranks, total, .. }
             | Request::Collection { ranks, total, .. }
@@ -462,6 +472,14 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::RankedSelection {
+            ranks,
+            ranked_selection,
+            ..
+        } = query
+        {
+            return self.ranked_selection(ranks.as_slice(), total, ranked_selection);
         }
         if let Request::EquipmentTraining {
             ranks,

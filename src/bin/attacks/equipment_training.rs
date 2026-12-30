@@ -3,7 +3,7 @@ use super::{
     alternatives, json, BTreeMap, BTreeSet, Deserialize, Digest, Progression, Sha256, Value,
 };
 
-const PIN: &str = "9254d935f41fee0ed034ea889beb890f6df10cb8dbcf4223a483332875587877";
+pub(super) const PIN: &str = "9254d935f41fee0ed034ea889beb890f6df10cb8dbcf4223a483332875587877";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +114,9 @@ impl Progression {
 }
 
 impl Terms {
+    pub(super) fn contains(&self, item: &str) -> bool {
+        self.items.contains_key(item)
+    }
     fn resolve(
         &self,
         ranks: &[(String, usize)],
