@@ -95,13 +95,23 @@ pub(super) struct Scope {
 
 impl Scope {
     pub(super) fn checked(p: &Progression, q: &Request) -> Option<Self> {
+        Self::for_path(p, &q.owner, q.level, q.branch.as_ref(), q.path.as_ref())
+    }
+
+    pub(super) fn for_path(
+        p: &Progression,
+        owner: &String,
+        level: usize,
+        branch: Option<&String>,
+        path: Option<&Path>,
+    ) -> Option<Self> {
         // Both routes feed the same evaluator. Each local coordinate points
         // to the total level when that occurrence first became available.
-        let (clock, picks) = if let Some(path) = &q.path {
-            if q.branch.is_some() || path.order.first()? != &q.owner || path.ranks.len() < 2 {
+        let (clock, picks) = if let Some(path) = path {
+            if branch.is_some() || path.order.first()? != owner || path.ranks.len() < 2 {
                 return None;
             }
-            let verified = p.lookup(json!({"ranks":path.ranks,"total":q.level,
+            let verified = p.lookup(json!({"ranks":path.ranks,"total":level,
                 "path":{"order":path.order,"observations":[]}}))?;
             let mut clock = Clock::new();
             for step in verified["steps"].as_array()? {
@@ -113,16 +123,12 @@ impl Scope {
             }
             (clock, path.branches.clone())
         } else {
-            p.tracks.get(&q.owner)?.rows.get(q.level.checked_sub(1)?)?;
-            let picks = q
-                .branch
-                .iter()
-                .map(|k| (q.owner.clone(), k.clone()))
+            p.tracks.get(owner)?.rows.get(level.checked_sub(1)?)?;
+            let picks = branch
+                .into_iter()
+                .map(|k| (owner.clone(), k.clone()))
                 .collect();
-            (
-                Clock::from([(q.owner.clone(), (1..=q.level).collect())]),
-                picks,
-            )
+            (Clock::from([(owner.clone(), (1..=level).collect())]), picks)
         };
         let coords: Vec<_> = clock
             .iter()

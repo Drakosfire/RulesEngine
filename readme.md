@@ -255,3 +255,19 @@ rank request. Each returned key identifies a separate resource source,
 with its owner, column and capacity. Before the award rank the source
 is absent. Equal labels can have different limits. Never initialize a
 balance or infer permission to spend from this query.
+
+### Training at first entry
+
+The optional `joining.json` from RulesIngestion #514 depends on the
+sealed training grants. With that file, a `training_grants` request
+may carry the same `path` as the elective comparison. Supply ranks,
+order and branch selections together. Keep the first owner in core
+and omit the singular branch. Existing single-track calls are unchanged.
+
+Each returned award ID uses its source, the earned level (zero for
+origin) and an elective witness when applicable. The host supplies
+only decisions. Fixed grants appear in the result without a prompt.
+Training at an earned level is available before upgrades at that
+level. A return does not repeat a joining grant. Insufficient eligible
+choices yield a pending question without a subtotal. This comparison
+does not qualify the entry or authorize advancement.
