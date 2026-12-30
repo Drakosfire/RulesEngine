@@ -40,7 +40,58 @@ struct Origin {
 
 pub struct Permissions(BTreeMap<String, Vec<Value>>, Value);
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    classes: BTreeMap<String, u8>,
+    selected: Vec<String>,
+}
+
+pub fn selection(table: &Value, input: Value) -> Option<Value> {
+    let facts: Selection = serde_json::from_value(input).ok()?;
+    let hold = |reason: &str| Some(json!({"status":"hold","reason":reason}));
+    if facts.classes.len() != 1 {
+        return hold("class levels");
+    }
+    let (class, rank) = facts.classes.first_key_value()?;
+    let row = &table[class];
+    if row["rank"] != *rank {
+        return hold("class levels");
+    }
+    if row["limit"] != facts.selected.len() {
+        return hold("incomplete choices");
+    }
+    let mut choices = BTreeMap::new();
+    for key in facts.selected {
+        let rule = &row["allowed"][&key];
+        if !rule.is_object() || choices.insert(key, rule).is_some() {
+            return hold("invalid choice");
+        }
+    }
+    Some(json!({"status":"qualified","provider":row["source"],"choices":choices}))
+}
+
 impl Permissions {
+    pub fn install(&mut self, raw: &str, read: impl Fn(&str) -> Option<String>) -> Option<Value> {
+        let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
+        if hash(raw) != "ef49270c898c081657ea60248096e6e34a1e6e3d58153b9b1a30f1f1aab98e85" {
+            return None;
+        }
+        let data: Value = serde_json::from_str(raw).ok()?;
+        for (key, pin) in data["pins"].as_object()? {
+            if hash(&read(key)?) != *pin {
+                return None;
+            }
+        }
+        for (action, additions) in data["classes"].as_object()? {
+            self.0
+                .entry(action.clone())
+                .or_default()
+                .extend(additions.as_array()?.iter().cloned());
+        }
+        Some(data["selection"].clone())
+    }
+
     pub fn admit(raw: &str, attacks: &str, saves: &str) -> Option<Self> {
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
         if hash(raw) != PIN {
@@ -160,6 +211,12 @@ impl Permissions {
         if matches.next().is_some() {
             return hold("ambiguous source");
         }
+        if grant
+            .get("rank")
+            .is_some_and(|r| r != facts.level || r != *rank)
+        {
+            return hold("class levels");
+        }
         if !grant["ability"]
             .as_str()?
             .get(..3)?
@@ -174,6 +231,30 @@ impl Permissions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scoped_selection() {
+        let t = json!({"x":{"source":"z","rank":1,"limit":2,"allowed":{"a":{},"b":{}}}});
+        let q = json!({"classes":{"x":1},"selected":["a","b"]});
+        assert_eq!(selection(&t, q.clone()).unwrap()["provider"], "z");
+        for (key, value) in [
+            ("selected", json!(["a"])),
+            ("selected", json!(["a", "a"])),
+            ("selected", json!(["a", "c"])),
+            ("classes", json!({"x":2})),
+            ("classes", json!({"x":1,"y":1})),
+        ] {
+            let mut v = q.clone();
+            v[key] = value;
+            assert_eq!(selection(&t, v).unwrap()["status"], "hold")
+        }
+        let (mut p, mut q) = sample();
+        p.0.get_mut("a").unwrap()[0]["rank"] = json!(1);
+        assert_eq!(p.check(q.clone()).unwrap()["status"], "hold");
+        q["classes"]["opaque"] = json!(1);
+        q["level"] = json!(1);
+        assert_eq!(p.check(q).unwrap()["status"], "qualified");
+        assert!(p.install("{}", |_| None).is_none());
+    }
     fn sample() -> (Permissions, Value) {
         let option = json!({"caster":"opaque","source":"Test","ability":"Charisma"});
         (

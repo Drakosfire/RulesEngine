@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
-        let permissions = if PathBuf::from(&args[1])
+        let mut permissions = if PathBuf::from(&args[1])
             .join("permissions.json")
             .try_exists()?
         {
@@ -37,6 +37,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &read("saves")?,
                 )
                 .ok_or("permissions bundle mismatch")?,
+            )
+        } else {
+            None
+        };
+        let choices = if PathBuf::from(&args[1]).join("binding.json").try_exists()? {
+            Some(
+                permissions
+                    .as_mut()
+                    .ok_or("binding needs permissions")?
+                    .install(&read("binding")?, |k| read(k).ok())
+                    .ok_or("binding release mismatch")?,
             )
         } else {
             None
@@ -200,6 +211,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let Some(input) = v.get_mut("item") {
                         return items.as_ref()?.resolve(&life, &policy, input.take()).ok();
+                    }
+                    if let Some(input) = v.get_mut("binding") {
+                        return permissions::selection(choices.as_ref()?, input.take());
                     }
                     if let Some(input) = v.get_mut("permission") {
                         return permissions.as_ref()?.check(input.take());
