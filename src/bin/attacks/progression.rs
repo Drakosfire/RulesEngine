@@ -4,6 +4,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "capacity.rs"]
+mod capacity;
+
+const POOL_PIN: &str = "efaee9509ebf20fdbf184ae1bc49242fdff9297f12c2b53456f63783245a1766";
 const PIN: &str = "31703a00ee6a583bc355907eaaf820756daa630f70428d9722ad49fffd069ef5";
 
 const ENTRY_PIN: &str = "8dea94f04dbc2bbb76f0ea1a946bb087a02fd5a9a39cb493ecc6558341adb76f";
@@ -103,11 +107,17 @@ pub struct Progression {
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
     entry: Option<Entry>,
+    pools: Option<capacity::Pools>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Pools {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        pools: bool,
+    },
     Entry {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -125,7 +135,7 @@ enum Request {
 impl Progression {
     pub fn admit(raw: &str) -> Option<Self> {
         let hash = format!("{:x}", Sha256::digest(raw.as_bytes()));
-        if hash != PIN && hash != ENTRY_PIN {
+        if hash != PIN && hash != ENTRY_PIN && hash != POOL_PIN {
             return None;
         }
         let mut program: Value = serde_json::from_str(raw).ok()?;
@@ -166,6 +176,9 @@ impl Progression {
                 return None;
             }
         }
+        if let Some(pools) = &profile.pools {
+            pools.validate(&profile.tracks, profile.levels.len())?;
+        }
         Some(profile)
     }
 
@@ -181,7 +194,9 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Ranks { ranks, total } | Request::Entry { ranks, total, .. } => {
+            Request::Pools { ranks, total, .. }
+            | Request::Ranks { ranks, total }
+            | Request::Entry { ranks, total, .. } => {
                 let total = *total;
                 if total == 0 || total > self.levels.len() || ranks.len() > self.tracks.len() {
                     return None;
@@ -200,6 +215,12 @@ impl Progression {
                 total
             }
         };
+        if let Request::Pools { ranks, pools, .. } = &query {
+            if !pools {
+                return None;
+            }
+            return self.pools.as_ref()?.lookup(ranks, &local);
+        }
         if let Some(values) = scores {
             return Some(
                 self.entry
@@ -334,6 +355,65 @@ mod tests {
         ] {
             let mut program = extended();
             *program.pointer_mut(path).unwrap() = bad;
+            assert!(Progression::parse(program).is_none());
+        }
+    }
+
+    fn capacity() -> Value {
+        let mut p = example();
+        p["tracks"]["alpha"]["rows"] = json!([{"p":"1"},{"p":"1"},{"p":"2"}]);
+        p["tracks"]["other"] =
+            json!({"table":"Z","rows":[{"u":"2","v":"1"},{"u":"1","v":"2"},{"u":"1","v":"2"}]});
+        p["pools"] = json!({"minimum":2,"rounding":"ceil_agreement","sources":{"alpha":{"fields":["p"],"divisor":2},"beta":{"fields":["q"],"divisor":2}},"independent":{"other":{"count":"u","tier":"v"}},"schedule":[[1,null],[3,1],[3,2]]});
+        p
+    }
+
+    #[test]
+    fn independent_even_during_hold() {
+        let p = Progression::parse(capacity()).unwrap();
+        let run = |ranks: Value| {
+            p.lookup(json!({"ranks":ranks,"total":3,"pools":true}))
+                .unwrap()
+        };
+        assert_eq!(
+            run(json!([["other", 1], ["beta", 1], ["alpha", 1]])),
+            json!({"independent":{"other":[1,2]},"shared":{"owners":["alpha","beta"],"held":true}})
+        );
+        assert_eq!(
+            run(json!([["other", 1], ["alpha", 2]])),
+            json!({"independent":{"other":[1,2]},"shared":{"owners":["alpha"],"rank":2,"counts":[1]}})
+        );
+        assert_eq!(
+            run(json!([["beta", 1], ["alpha", 2]])),
+            json!({"independent":{},"shared":{"owners":["alpha","beta"],"rank":2,"counts":[3,1]}})
+        );
+        assert_eq!(
+            run(json!([["other", 3]])),
+            json!({"independent":{"other":[2,1]},"shared":null})
+        );
+        let query = json!({"ranks":[["alpha",1]],"total":1,"pools":true});
+        assert!(Progression::parse(example())
+            .unwrap()
+            .lookup(query)
+            .is_none());
+        assert!(p
+            .lookup(json!({"ranks":[["alpha",1]],"total":1,"pools":false}))
+            .is_none());
+    }
+
+    #[test]
+    fn incomplete_pool_is_not_absence() {
+        for (path, value) in [
+            ("/pools/sources/alpha/divisor", json!(0)),
+            ("/pools/sources/alpha/fields", json!(["missing"])),
+            ("/pools/independent/other/count", json!("v")),
+            ("/pools/rounding", json!("choose")),
+            ("/pools/schedule/1", json!([null, null])),
+            ("/tracks/other/rows/0/v", json!("3")),
+            ("/tracks/alpha/rows/2/p", json!("broken")),
+        ] {
+            let mut program = capacity();
+            *program.pointer_mut(path).unwrap() = value;
             assert!(Progression::parse(program).is_none());
         }
     }
