@@ -132,6 +132,11 @@ enum Request {
         total: usize,
         growth: growth::Observation,
     },
+    Options {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        branch_options: bool,
+    },
     Milestones {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -250,6 +255,7 @@ impl Progression {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
             Request::Growth { ranks, total, .. }
+            | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
             | Request::Revise { ranks, total, .. }
             | Request::Windows { ranks, total, .. }
@@ -277,6 +283,17 @@ impl Progression {
         };
         if let Request::Growth { ranks, growth, .. } = &query {
             return self.growth.as_ref()?.lookup(ranks, growth);
+        }
+        if let Request::Options {
+            ranks,
+            branch_options,
+            ..
+        } = &query
+        {
+            if !branch_options {
+                return None;
+            }
+            return self.branches.as_ref()?.options(ranks);
         }
         if let Request::Milestones {
             ranks, branches, ..
