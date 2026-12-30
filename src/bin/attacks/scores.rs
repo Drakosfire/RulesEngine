@@ -109,8 +109,32 @@ impl Assignment {
     pub fn lookup(&self, ranks: &Progression, input: Value) -> Option<Value> {
         self.assign(&ranks.growth.as_ref()?.modifiers, input)
     }
+    fn totals(&self, rows: Vec<Vec<usize>>) -> Option<Vec<usize>> {
+        if rows.len() != self.axes.len() {
+            return None;
+        }
+        let r = &self.methods.roll;
+        let mut totals = Vec::new();
+        for row in rows {
+            if row.len() != r.count || row.iter().any(|n| !(1..=r.sides).contains(n)) {
+                return None;
+            }
+            totals.push(
+                sorted(row)
+                    .into_iter()
+                    .rev()
+                    .take(r.keep)
+                    .try_fold(0usize, usize::checked_add)?,
+            );
+        }
+
+        Some(totals)
+    }
     fn assign(&self, table: &[i32], input: Value) -> Option<Value> {
-        input.as_object()?;
+        if input.as_object()?.len() == 1 && input.get("observations").is_some() {
+            let rows = serde_json::from_value(input["observations"].clone()).ok()?;
+            return Some(json!({"totals":self.totals(rows)?}));
+        }
         let x: Input = serde_json::from_value(input).ok()?;
         let d = self.domains.get(&x.domain)?;
         if !x.base.keys().eq(self.axes.keys())
@@ -136,21 +160,8 @@ impl Assignment {
                         .try_fold(b.budget, |left, v| left.checked_sub(*b.costs.get(v)?))?,
                 )
             }
-            ("roll", Some(rows)) if rows.len() == values.len() => {
-                let r = &self.methods.roll;
-                let mut totals = Vec::new();
-                for row in rows {
-                    if row.len() != r.count || row.iter().any(|n| !(1..=r.sides).contains(n)) {
-                        return None;
-                    }
-                    totals.push(
-                        sorted(row)
-                            .into_iter()
-                            .rev()
-                            .take(r.keep)
-                            .try_fold(0usize, usize::checked_add)?,
-                    );
-                }
+            ("roll", Some(rows)) => {
+                let totals = self.totals(rows)?;
                 if values != sorted(totals) {
                     return None;
                 }
@@ -179,6 +190,26 @@ mod tests {
         serde_json::from_value(json!({"axes":{"heat":"Heat","force":"Force"},"progression":"demo",
     "methods":{"array":{"values":[2,2]},"budget":{"budget":4,"costs":{"1":0,"2":2,"3":4}},"roll":{"count":2,"keep":1,"sides":4}},
     "patterns":[[0,1]],"cap":4,"domains":{"drive":{"allowed":["force","heat"],"label":"Drive"}}})).unwrap()
+    }
+    #[test]
+    fn observed_groups_keep_order_and_require_all_faces() {
+        let p = game();
+        let ask = |q| p.assign(&[], q);
+        assert_eq!(
+            ask(json!({"observations":[[4,1],[1,3]]})),
+            Some(json!({"totals":[4,3]}))
+        );
+        for x in [
+            json!([]),
+            json!([[1, 2]]),
+            json!([[4, 1], [3, 0]]),
+            json!([[4, 1], [3, 5]]),
+            json!([[2, 2], [3, true]]),
+            json!([[4, 1], [3]]),
+        ] {
+            assert!(ask(json!({"observations":x})).is_none());
+        }
+        assert!(ask(json!({"observations":[[4,1],[1,3]],"method":"roll"})).is_none());
     }
     #[test]
     fn independent_observations() {
