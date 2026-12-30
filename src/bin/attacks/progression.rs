@@ -21,6 +21,8 @@ const ALLOWANCE_PIN: &str = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731
 mod branches;
 #[path = "capacity.rs"]
 mod capacity;
+#[path = "fixed.rs"]
+mod fixed;
 #[path = "growth.rs"]
 mod growth;
 #[path = "training.rs"]
@@ -130,6 +132,8 @@ struct Track {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Progression {
+    #[serde(skip)]
+    fixed: Option<Vec<fixed::Grant>>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -174,6 +178,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    Fixed {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        fixed_choices: Vec<(String, String)>,
     },
     Roster {
         ranks: Vec<(String, usize)>,
@@ -356,6 +365,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Fixed { ranks, total, .. }
             | Request::Roster { ranks, total, .. }
             | Request::FreeRevise { ranks, total, .. }
             | Request::FreeWindows { ranks, total, .. }
@@ -422,6 +432,14 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Fixed {
+            ranks,
+            fixed_choices,
+            ..
+        } = &query
+        {
+            return self.fixed_choices(ranks, fixed_choices);
         }
         if let Request::Roster { roster, .. } = &query {
             return self

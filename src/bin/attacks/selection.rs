@@ -40,6 +40,10 @@ impl Source {
 }
 
 impl Selection {
+    pub(super) fn label(&self, track: &str, choice: &str) -> Option<&str> {
+        self.sources.get(track)?;
+        self.labels.get(choice).map(String::as_str)
+    }
     pub(super) fn attach(&mut self, rules: Value) -> Option<()> {
         let rules: BTreeMap<String, revisions::Rule> = serde_json::from_value(rules).ok()?;
         let owners = self
