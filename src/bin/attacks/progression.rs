@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "allowances.rs"]
 mod allowances;
+#[path = "elections.rs"]
+pub mod elections;
 #[path = "scores.rs"]
 pub mod scores;
 #[path = "skills.rs"]

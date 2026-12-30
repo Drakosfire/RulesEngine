@@ -87,6 +87,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let elections = if PathBuf::from(&args[1])
+            .join("elections.json")
+            .try_exists()?
+        {
+            grants.as_ref().ok_or("training grants missing")?;
+            Some(
+                progression::elections::Elections::admit(
+                    &read("elections")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                    &format!("{:x}", Sha256::digest(read("training_grants")?.as_bytes())),
+                )
+                .ok_or("elections bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         let mut permissions = if PathBuf::from(&args[1])
             .join("permissions.json")
             .try_exists()?
@@ -267,6 +283,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("elective_choices").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return elections
+                            .as_ref()?
+                            .lookup(progression.as_ref()?, v["elective_choices"].take());
+                    }
                     if v.get("training_grants").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
