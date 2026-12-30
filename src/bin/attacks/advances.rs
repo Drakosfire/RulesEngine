@@ -227,15 +227,19 @@ impl Advances {
             if reply["complete"] == true {
                 result["entries"] = path.compare(p, &history)?;
             }
-            if h.gains.is_some() {
-                return None;
-            }
         }
         if let Some(gains) = h.gains {
             if !reply.get("complete")?.as_bool()? {
                 return None;
             }
-            result["growth"] = growth.history(&q.owner, h.level, initial, offsets, &gains)?;
+            let single;
+            let order = if let Some(path) = &q.path {
+                &path.order
+            } else {
+                single = vec![q.owner; h.level];
+                &single
+            };
+            result["growth"] = growth.history(order, initial, offsets, &gains)?;
         }
         Some(result)
     }
