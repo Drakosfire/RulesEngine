@@ -1,5 +1,6 @@
 //! Derive accrued capacity even when an amount depends on missing history.
-//! Explicit gains are per-source, omit the initial award and use a constant score.
+//! Explicit gains omit the initial award. Rank snapshots have a constant score.
+//! Completed assignment histories can instead supply earned modifier changes.
 use super::{json, BTreeMap, Deserialize, Track, Value};
 
 #[derive(Deserialize)]
@@ -70,6 +71,72 @@ impl Profile {
         Some(())
     }
 
+    fn gain(&self, term: &Term, offset: i32, observed: Option<&Gain>) -> Option<(i32, bool)> {
+        match observed {
+            Some(Gain::Roll(face)) => {
+                if !(1..=term.faces).contains(face) {
+                    return None;
+                }
+                Some((
+                    i32::from(*face).checked_add(offset)?.max(self.minimum),
+                    false,
+                ))
+            }
+            Some(Gain::Method(Fixed::Fixed)) | None => {
+                let amount = i32::from(term.fixed).checked_add(offset)?;
+                Some((amount, amount < self.minimum))
+            }
+        }
+    }
+
+    pub(super) fn offset(&self, scores: &BTreeMap<String, usize>) -> Option<i32> {
+        self.modifiers
+            .get(scores.get(&self.attribute)?.checked_sub(1)?)
+            .copied()
+    }
+
+    // The compiled growth basis requires positive changes to credit every
+    // attained rank. A floor that applied to a rolled gain stays in effect.
+    pub(super) fn history(
+        &self,
+        owner: &str,
+        level: usize,
+        mut offset: i32,
+        mut changes: BTreeMap<usize, i32>,
+        gains: &[Gain],
+    ) -> Option<Value> {
+        if gains.len().checked_add(1)? != level {
+            return None;
+        }
+        let term = self.sources.get(owner)?;
+        let pools = BTreeMap::from([(term.faces, level.checked_mul(self.units)?)]);
+        let mut history = Vec::new();
+        let mut base = i32::from(term.initial).checked_add(offset)?;
+        let mut held = false;
+        for (index, method) in gains.iter().enumerate() {
+            let rank = index + 2;
+            let (add, ambiguous) = self.gain(term, offset, Some(method))?;
+            held |= ambiguous;
+            let next = changes.remove(&rank).unwrap_or(offset);
+            if next < offset {
+                return None;
+            }
+            let credit = next
+                .checked_sub(offset)?
+                .checked_mul(i32::try_from(rank).ok()?)?;
+            base = base.checked_add(add)?.checked_add(credit)?;
+            history.push((rank, add, credit, base));
+            offset = next;
+        }
+        if !changes.is_empty() {
+            return None;
+        }
+        if held {
+            return Some(json!({"pools":pools,"base":null,"hold":"fixed_below_minimum"}));
+        }
+        (base > 0).then(|| json!({"pools":pools,"base":base,"history":history}))
+    }
+
     pub(super) fn lookup(&self, ranks: &[(String, usize)], obs: &Observation) -> Option<Value> {
         let mut pools = BTreeMap::<u16, usize>::new();
         for (key, n) in ranks {
@@ -119,19 +186,8 @@ impl Profile {
                 return None;
             }
             for i in 0..count {
-                let add = match values.map(|v| &v[i]) {
-                    Some(Gain::Roll(face)) => {
-                        if !(1..=term.faces).contains(face) {
-                            return None;
-                        }
-                        i32::from(*face).checked_add(offset)?.max(self.minimum)
-                    }
-                    Some(Gain::Method(Fixed::Fixed)) | None => {
-                        let amount = i32::from(term.fixed).checked_add(offset)?;
-                        ambiguous |= amount < self.minimum;
-                        amount
-                    }
-                };
+                let (add, held) = self.gain(term, offset, values.map(|v| &v[i]))?;
+                ambiguous |= held;
                 base = base.checked_add(add)?;
             }
         }
@@ -187,6 +243,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn earned_offsets_keep_prior_floors_and_scale_at_the_award() {
+        let rules = Progression::parse(body()).unwrap().growth.unwrap();
+        let signal = rules
+            .offset(&BTreeMap::from([("signal".into(), 1)]))
+            .unwrap();
+        let gains = [Gain::Roll(2), Gain::Method(Fixed::Fixed)];
+        let got = rules
+            .history("north", 3, signal, BTreeMap::from([(2, 1)]), &gains)
+            .unwrap();
+        assert_eq!(
+            got,
+            json!({"base":27,"history":[[2,2,10,19],[3,8,0,27]],"pools":{"14":6}})
+        );
+        for changes in [vec![(1, 0)], vec![(4, 1)], vec![(2, -5)]] {
+            assert!(rules
+                .history("north", 3, signal, changes.into_iter().collect(), &gains)
+                .is_none());
+        }
+    }
     #[test]
     fn require_complete_sources() {
         for (k, bad) in [

@@ -41,6 +41,7 @@ struct History {
     branch: Option<String>,
     lineage: Option<String>,
     steps: Vec<(Selection, Option<Scores>)>,
+    gains: Option<Vec<super::growth::Gain>>,
 }
 
 // Mutable JSON indexing would insert a phantom decision on completed histories.
@@ -98,11 +99,17 @@ impl Advances {
         value: Value,
     ) -> Option<Value> {
         value.as_object()?;
+        if value.get("gains").is_some_and(Value::is_null) {
+            return None;
+        }
         let h: History = serde_json::from_value(value).ok()?;
         let background = h.starting["domain"].as_str()?.to_owned();
         let baseline = a.lookup(p, h.starting)?;
         let mut scores: Scores = serde_json::from_value(baseline["scores"].clone()).ok()?;
-        let table = &p.growth.as_ref()?.modifiers;
+        let growth = p.growth.as_ref()?;
+        let table = &growth.modifiers;
+        let initial = growth.offset(&scores)?;
+        let mut offsets = BTreeMap::new();
         let branches = h
             .branch
             .iter()
@@ -162,6 +169,9 @@ impl Advances {
                 let rule = self.rules.get(key)?;
                 let delta = rule.fixed()?;
                 scores = rule.grant(scores, &delta)?;
+                if offsets.insert(rank, growth.offset(&scores)?).is_some() {
+                    return None;
+                }
                 ledger.push(json!({"source":key,"rank":rank,"delta":delta,"scores":scores}));
                 due.pop_first();
             }
@@ -181,6 +191,12 @@ impl Advances {
             match (self.selected.get(&selection.2), delta) {
                 (Some(key), Some(change)) => {
                     scores = self.rules.get(key)?.grant(scores, &change)?;
+                    if offsets
+                        .insert(selection.1, growth.offset(&scores)?)
+                        .is_some()
+                    {
+                        return None;
+                    }
                     ledger.push(json!({"source":selection.0,"rank":selection.1,"choice":selection.2,"delta":change,"scores":scores}));
                 }
                 (None, None) => (),
@@ -200,7 +216,15 @@ impl Advances {
         for (axis, value) in &scores {
             modifiers.insert(axis, table.get(value.checked_sub(1)?)?);
         }
-        Some(json!({"eligibility":reply,"changes":ledger,"scores":scores,"modifiers":modifiers}))
+        let mut result =
+            json!({"eligibility":reply,"changes":ledger,"scores":scores,"modifiers":modifiers});
+        if let Some(gains) = h.gains {
+            if !reply.get("complete")?.as_bool()? {
+                return None;
+            }
+            result["growth"] = growth.history(&h.owner, h.level, initial, offsets, &gains)?;
+        }
+        Some(result)
     }
 }
 
