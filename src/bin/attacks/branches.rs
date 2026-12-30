@@ -33,6 +33,10 @@ struct Occurrence {
 }
 
 impl Schedules {
+    pub(super) fn origin(&self, track: &str, anchor: &str, source: &str) -> Option<usize> {
+        let d = self.0.get(track)?.definitions.get(anchor)?;
+        d.refs.iter().any(|r| r == source).then_some(d.rank)
+    }
     pub(super) fn validate(&self, tracks: &BTreeMap<String, Track>) -> Option<()> {
         if !self.0.keys().eq(tracks.keys()) {
             return None;
@@ -246,6 +250,38 @@ mod tests {
             .unwrap();
         assert_eq!(repeated["east"]["occurrences"][1]["repeat"], true);
         assert_eq!(repeated["east"]["occurrences"][1]["rank"], 3);
+    }
+
+    #[test]
+    fn fixed_choices_follow_earned_sources_and_local_rank() {
+        let mut model = Progression::parse(example()).unwrap();
+        let q = json!({"ranks":[["east",2],["west",1]],"total":3,"fixed_choices":[]});
+        assert!(model.lookup(q.clone()).is_none());
+        model.selection=Some(serde_json::from_value(json!({"labels":{"a":"Flare","b":"Glow"},"sources":{"east":{"prepared":"Cost","requires_collection":false,"options":{},"holds":{}}}})).unwrap());
+        model.fixed = Some(
+            serde_json::from_value(json!([
+                {"track":"east","anchor":"a","rank":2,"source":"east-choice","choice":"a"},
+                {"track":"east","anchor":"b","rank":2,"source":"east-echo","choice":"a"},
+                {"track":"east","anchor":"b","rank":3,"source":"east-echo","choice":"b"}
+            ]))
+            .unwrap(),
+        );
+        let pending = model.lookup(q.clone()).unwrap();
+        assert_eq!(pending["east"]["pending"], true);
+        assert_eq!(pending["east"]["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(pending["west"]["entries"], json!([]));
+        let mut selected = q;
+        selected["fixed_choices"] = json!([["east", "east-blue"]]);
+        let r = model.lookup(selected.clone()).unwrap();
+        assert_eq!(r["east"]["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(r["east"]["entries"][1]["label"], "Flare");
+        assert_eq!(r["east"]["entries"][1]["source"], "east-echo");
+        selected["ranks"] = json!([["east", 3]]);
+        let last = model.lookup(selected.clone()).unwrap();
+        assert_eq!(last["east"]["entries"].as_array().unwrap().len(), 3);
+        assert_eq!(last["east"]["entries"][2]["label"], "Glow");
+        selected["fixed_choices"] = json!([["east", "west-blue"]]);
+        assert!(model.lookup(selected).is_none());
     }
 
     #[test]

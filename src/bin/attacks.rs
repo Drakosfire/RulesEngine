@@ -55,6 +55,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .ok_or("choice policy bundle mismatch")?;
         }
+        if PathBuf::from(&args[1])
+            .join("fixed_choices.json")
+            .try_exists()?
+        {
+            progression
+                .as_mut()
+                .ok_or("progression missing")?
+                .attach_fixed(
+                    &read("fixed_choices")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                )
+                .ok_or("fixed choice bundle mismatch")?;
+        }
         let assignment = if PathBuf::from(&args[1])
             .join("starting_scores.json")
             .try_exists()?
