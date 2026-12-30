@@ -249,3 +249,9 @@ empty tracks. The second carries the aggregate values and the two local
 rows. Printed blanks remain null. These coordinates cannot authorize
 a character build, prepare a spell, choose a subclass or spend a resource.
 A client must bind the applicable rules and sheet revision separately.
+
+With a program carrying source limits, add `"allowances":true` to the
+rank request. Each returned key identifies a separate resource source,
+with its owner, column and capacity. Before the award rank the source
+is absent. Equal labels can have different limits. Never initialize a
+balance or infer permission to spend from this query.
