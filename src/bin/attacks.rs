@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
         let mut rank_digest = None;
-        let progression = if PathBuf::from(&args[1])
+        let mut progression = if PathBuf::from(&args[1])
             .join("progression.json")
             .try_exists()?
         {
@@ -42,6 +42,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        if PathBuf::from(&args[1])
+            .join("free_changes.json")
+            .try_exists()?
+        {
+            progression
+                .as_mut()
+                .ok_or("progression missing")?
+                .attach_free_changes(
+                    &read("free_changes")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                )
+                .ok_or("choice policy bundle mismatch")?;
+        }
         let assignment = if PathBuf::from(&args[1])
             .join("starting_scores.json")
             .try_exists()?

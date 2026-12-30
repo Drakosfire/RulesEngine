@@ -180,6 +180,16 @@ enum Request {
         total: usize,
         roster: selection::Roster,
     },
+    FreeRevise {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        free_proposal: selection::Proposal,
+    },
+    FreeWindows {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        free_windows: bool,
+    },
     Revise {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -309,6 +319,25 @@ impl Progression {
         )
     }
 
+    pub fn attach_free_changes(&mut self, raw: &str, rank_digest: &str) -> Option<()> {
+        if format!("{:x}", Sha256::digest(raw.as_bytes()))
+            != "5ea98cc319d9ad4227d39f90714edcaebbb1e7c9bcc199c910bf0098355524bb"
+        {
+            return None;
+        }
+        let mut program: Value = serde_json::from_str(raw).ok()?;
+        if program["schema"] != "h4.action/1"
+            || program["held"] != json!([])
+            || program["ports"].as_object()?.len() != 1
+            || program["ports"]["free_changes"]["progression"] != rank_digest
+        {
+            return None;
+        }
+        self.selection
+            .as_mut()?
+            .attach(program["ports"]["free_changes"]["rules"].take())
+    }
+
     pub fn lookup(&self, input: Value) -> Option<Value> {
         input.as_object()?;
         let query: Request = serde_json::from_value(input).ok()?;
@@ -328,6 +357,8 @@ impl Progression {
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
             | Request::Roster { ranks, total, .. }
+            | Request::FreeRevise { ranks, total, .. }
+            | Request::FreeWindows { ranks, total, .. }
             | Request::Revise { ranks, total, .. }
             | Request::Windows { ranks, total, .. }
             | Request::Choices { ranks, total, .. }
@@ -400,20 +431,34 @@ impl Progression {
         }
         if let Request::Revise {
             ranks, proposal, ..
+        }
+        | Request::FreeRevise {
+            ranks,
+            free_proposal: proposal,
+            ..
         } = &query
         {
             return self.selection.as_ref()?.revise(
                 proposal,
+                matches!(query, Request::FreeRevise { .. }),
                 ranks,
                 &self.tracks,
                 self.pools.as_ref()?,
             );
         }
-        if let Request::Windows { windows, .. } = &query {
+        if let Request::Windows { windows, .. }
+        | Request::FreeWindows {
+            free_windows: windows,
+            ..
+        } = &query
+        {
             if !windows {
                 return None;
             }
-            return self.selection.as_ref()?.windows(&local);
+            return self
+                .selection
+                .as_ref()?
+                .windows(&local, matches!(query, Request::FreeWindows { .. }));
         }
         if let Request::Choices { selection, .. } = &query {
             if !selection {
@@ -776,6 +821,53 @@ mod tests {
             let mut bad = p.clone();
             bad["selection"]["sources"]["alpha"][field] = value;
             assert!(Progression::parse(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn independent_group_growth_and_removal() {
+        let mut p = capacity();
+        p["selection"] = json!({"labels":{"x":"Rope","y":"Wire","z":"Drum","t":"Sand","v":"Stone","w":"Iron"},
+        "changes":{"alpha":{"event":"advance","limit":"one"},"beta":{"event":"advance","limit":"one"},"other":{"event":"refresh","limit":"all"}},
+        "sources":{
+            "alpha":{"prepared":"p","requires_collection":true,"options":{"x":1,"y":2},"holds":{"t":"missing_row"}},
+            "beta":{"prepared":"q","requires_collection":false,"options":{"x":1},"holds":{}},
+            "other":{"prepared":"u","cantrips":"v","requires_collection":false,"options":{"y":2,"z":0,"v":0,"w":0},"holds":{}}
+        }});
+        let mut model = Progression::parse(p).unwrap();
+        let mut q = json!({"ranks":[["alpha",1],["other",2]],"total":3,"free_proposal":{
+            "source":"other","moment":"advance","before":{"selected":["z"]},"after":{"selected":["v","w"]}}});
+        assert!(model.lookup(q.clone()).is_none());
+        let s = model.selection.as_mut().unwrap();
+        assert!(s.attach(json!({})).is_none());
+        assert!(s
+            .attach(json!({"alpha":{"event":"advance","limit":"one"}}))
+            .is_none());
+        let policy = json!({"other":{"event":"advance","limit":"one"}});
+        assert!(s.attach(policy.clone()).is_some());
+        assert!(s.attach(policy.clone()).is_none());
+        assert_eq!(
+            model.lookup(json!({"ranks":[["other",2]],"total":2,"free_windows":true})),
+            Some(policy)
+        );
+        assert_eq!(
+            model.lookup(q.clone()),
+            Some(json!({"within_limit":true,"allowance":1,"growth":1,"removed":1}))
+        );
+        q["free_proposal"]["moment"] = json!("refresh");
+        assert!(model.lookup(q.clone()).is_none());
+        q["free_proposal"]["before"] = json!({"selected":["z","w"]});
+        assert_eq!(
+            model.lookup(q.clone()),
+            Some(json!({"within_limit":false,"allowance":0,"growth":0,"removed":1}))
+        );
+        for bad in [
+            json!({"selected":["w","w"]}),
+            json!({"selected":["y","w"]}),
+            json!({"selected":["z","v"],"collection":["z","v"]}),
+        ] {
+            q["free_proposal"]["after"] = bad;
+            assert!(model.lookup(q.clone()).is_none());
         }
     }
 
