@@ -126,6 +126,19 @@ impl Schedules {
         Some(())
     }
 
+    // Expose the local domain independently of any actor observations.
+    // Even a singleton domain never implies a selection.
+    pub(super) fn options(&self, ranks: &[(String, usize)]) -> Option<Value> {
+        let mut choices = BTreeMap::new();
+        for (key, rank) in ranks {
+            let schedule = self.0.get(key)?;
+            if *rank >= schedule.at {
+                choices.insert(key, &schedule.branches);
+            }
+        }
+        Some(json!(choices))
+    }
+
     pub(super) fn lookup(
         &self,
         ranks: &[(String, usize)],
@@ -182,6 +195,28 @@ mod tests {
             });
         }
         profile
+    }
+
+    #[test]
+    fn options_use_local_rank_and_preserve_occurrences() {
+        let p = Progression::parse(example()).unwrap();
+        let mut q = json!({"ranks":[["west",1],["east",2]],"total":3,"branch_options":true});
+        assert_eq!(
+            p.lookup(q.clone()),
+            Some(json!({"east":{"east-blue":"Blue"}}))
+        );
+        q["branch_options"] = json!(false);
+        assert!(p.lookup(q.clone()).is_none());
+        q["branch_options"] = json!(true);
+        q["branches"] = json!([]);
+        assert!(p.lookup(q.clone()).is_none());
+        q.as_object_mut().unwrap().remove("branch_options");
+        assert_eq!(p.lookup(q.clone()).unwrap()["east"]["pending"], true);
+        q["branches"] = json!([["east", "east-blue"]]);
+        let selected = p.lookup(q).unwrap();
+        let items = &selected["east"]["occurrences"];
+        assert_eq!(items[0]["index"], items[1]["index"]);
+        assert_ne!(items[0]["anchor"], items[1]["anchor"]);
     }
 
     #[test]
