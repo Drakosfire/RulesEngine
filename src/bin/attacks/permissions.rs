@@ -73,12 +73,17 @@ pub fn selection(table: &Value, input: Value) -> Option<Value> {
 }
 
 impl Permissions {
-    pub fn install(&mut self, raw: &str, read: impl Fn(&str) -> Option<String>) -> Option<Value> {
+    pub fn install(
+        &mut self,
+        raw: &str,
+        read: impl Fn(&str) -> Option<String>,
+    ) -> Option<(Value, Option<super::eligibility::Windows>)> {
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
-        // Two complete releases. Each pins its own funding file.
+        // Each complete binding release pins its funding file.
         let manifest = hash(raw);
         if manifest != "11588529ca2c037db5d64da8b8a92f0da01ad51856d42bbfb3e5a5d1a81b8f63"
             && manifest != "5f5f8517f3a99541a3e0bb1773ab76b4ffecb2a1fafb4f97928a92044b7b2c0f"
+            && manifest != "4efd8eeb424bbf79243857e524df1ba94cc0ab567c2f25c9291a1f78c0c46cee"
         {
             return None;
         }
@@ -94,7 +99,12 @@ impl Permissions {
                 .or_default()
                 .extend(additions.as_array()?.iter().cloned());
         }
-        Some(data["selection"].clone())
+        let windows = data
+            .get("funded")
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .ok()?;
+        Some((data["selection"].clone(), windows))
     }
 
     pub fn admit(raw: &str, attacks: &str, saves: &str) -> Option<Self> {
