@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod allowances;
 #[path = "scores.rs"]
 pub mod scores;
+#[path = "skills.rs"]
+pub mod skills;
 const ALLOWANCE_PIN: &str = "8b38556ef0b39b51baad100d73debb2b3ce9ff90009ee76b731c825bfedb680d";
 #[path = "branches.rs"]
 mod branches;

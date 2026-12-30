@@ -62,6 +62,9 @@ fn sorted(mut values: Vec<usize>) -> Vec<usize> {
 }
 
 impl Assignment {
+    pub(super) fn matches<'a>(&self, pin: &str, domains: impl Iterator<Item = &'a String>) -> bool {
+        PIN == pin && self.domains.keys().eq(domains)
+    }
     pub fn admit(raw: &str, ranks: &Progression, rank_pin: &str) -> Option<Self> {
         if format!("{:x}", Sha256::digest(raw.as_bytes())) != PIN {
             return None;
