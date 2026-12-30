@@ -99,22 +99,25 @@ impl Profile {
     // attained rank. A floor that applied to a rolled gain stays in effect.
     pub(super) fn history(
         &self,
-        owner: &str,
-        level: usize,
+        order: &[String],
         mut offset: i32,
         mut changes: BTreeMap<usize, i32>,
         gains: &[Gain],
     ) -> Option<Value> {
-        if gains.len().checked_add(1)? != level {
+        let (first, rest) = order.split_first()?;
+        if gains.len() != rest.len() {
             return None;
         }
-        let term = self.sources.get(owner)?;
-        let pools = BTreeMap::from([(term.faces, level.checked_mul(self.units)?)]);
+        let term = self.sources.get(first)?;
+        let mut pools = BTreeMap::from([(term.faces, self.units)]);
         let mut history = Vec::new();
         let mut base = i32::from(term.initial).checked_add(offset)?;
         let mut held = false;
-        for (index, method) in gains.iter().enumerate() {
+        for (index, (method, source)) in gains.iter().zip(rest).enumerate() {
             let rank = index + 2;
+            let term = self.sources.get(source)?;
+            let count = pools.entry(term.faces).or_default();
+            *count = count.checked_add(self.units)?;
             let (add, ambiguous) = self.gain(term, offset, Some(method))?;
             held |= ambiguous;
             let next = changes.remove(&rank).unwrap_or(offset);
@@ -249,9 +252,10 @@ mod tests {
         let signal = rules
             .offset(&BTreeMap::from([("signal".into(), 1)]))
             .unwrap();
+        let order = ["north".into(), "north".into(), "north".into()];
         let gains = [Gain::Roll(2), Gain::Method(Fixed::Fixed)];
         let got = rules
-            .history("north", 3, signal, BTreeMap::from([(2, 1)]), &gains)
+            .history(&order, signal, BTreeMap::from([(2, 1)]), &gains)
             .unwrap();
         assert_eq!(
             got,
@@ -259,9 +263,43 @@ mod tests {
         );
         for changes in [vec![(1, 0)], vec![(4, 1)], vec![(2, -5)]] {
             assert!(rules
-                .history("north", 3, signal, changes.into_iter().collect(), &gains)
+                .history(&order, signal, changes.into_iter().collect(), &gains)
                 .is_none());
         }
+    }
+    #[test]
+    fn history_selects_each_local_source_before_combining_pools() {
+        let mut input = body();
+        input["growth"]["sources"]["south"]["faces"] = json!(6);
+        let rules = Progression::parse(input).unwrap().growth.unwrap();
+        let order = ["north".into(), "south".into(), "north".into()];
+        let calc = |roll| {
+            rules.history(
+                &order,
+                1,
+                BTreeMap::new(),
+                &[Gain::Roll(roll), Gain::Method(Fixed::Fixed)],
+            )
+        };
+        assert!(calc(7).is_none());
+        assert_eq!(
+            calc(6).unwrap(),
+            json!({"base":27,"history":[[2,7,0,19],[3,8,0,27]],"pools":{"14":4,"6":2}})
+        );
+        assert!(rules.history(&order, 1, BTreeMap::new(), &[]).is_none());
+        let rules = Progression::parse(body()).unwrap().growth.unwrap();
+        let got = rules
+            .history(
+                &order,
+                1,
+                BTreeMap::new(),
+                &[Gain::Method(Fixed::Fixed), Gain::Roll(14)],
+            )
+            .unwrap();
+        assert_eq!(
+            got,
+            json!({"base":32,"history":[[2,5,0,17],[3,15,0,32]],"pools":{"14":6}})
+        );
     }
     #[test]
     fn require_complete_sources() {
