@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
-        let grants = if PathBuf::from(&args[1])
+        let mut grants = if PathBuf::from(&args[1])
             .join("training_grants.json")
             .try_exists()?
         {
@@ -87,6 +87,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        if PathBuf::from(&args[1]).join("joining.json").try_exists()? {
+            grants
+                .as_mut()
+                .ok_or("training grants missing")?
+                .attach(&read("joining")?, skills.as_ref().ok_or("skills missing")?)
+                .ok_or("joining bundle mismatch")?;
+        }
         let elections = if PathBuf::from(&args[1])
             .join("elections.json")
             .try_exists()?

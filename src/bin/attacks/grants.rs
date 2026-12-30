@@ -1,5 +1,6 @@
 //! Rank-local award selections. Elective ownership and acquisition rank
 //! come from observations. Missing decisions never yield a subtotal.
+use super::super::elections::{Path, Scope};
 use super::{json, BTreeMap, BTreeSet, Deserialize, Digest, Progression, Sha256, Value};
 
 const PIN: &str = "17186cd32ad4308fcaeaf3a58850e07e6ff63a5f2301e345a0d55c751e73fff1";
@@ -7,6 +8,8 @@ const PIN: &str = "17186cd32ad4308fcaeaf3a58850e07e6ff63a5f2301e345a0d55c751e73f
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grants {
+    #[serde(skip)]
+    joined: bool,
     skills: String,
     factor: i32,
     tools: BTreeMap<String, String>,
@@ -16,6 +19,7 @@ pub struct Grants {
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
+    Entry,
     Lineage,
     Elective,
     Award,
@@ -25,6 +29,8 @@ enum Kind {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Offer {
+    #[serde(default)]
+    fixed: bool,
     kind: Kind,
     owner: String,
     label: String,
@@ -45,6 +51,7 @@ struct Award {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    path: Option<Path>,
     core: super::Input,
     level: usize,
     lineage: Option<String>,
@@ -53,10 +60,55 @@ struct Request {
     chosen: Vec<(Id, Vec<String>)>,
 }
 
-// Source, local rank (zero for origin), and distinct elective witness.
+// Source, earned level (zero for origin), and distinct elective witness.
 type Id = (String, usize, String);
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Joining {
+    grants: String,
+    sources: BTreeMap<String, String>,
+    offers: BTreeMap<String, Offer>,
+}
+
 impl Grants {
+    pub fn attach(&mut self, raw: &str, skills: &super::Profile) -> Option<()> {
+        const JOINING: &str = "49a13d8cd9237b6540b085f3d25d7b0678470e52a1deeb6c2223ab26280f72e0";
+        if self.joined || format!("{:x}", Sha256::digest(raw.as_bytes())) != JOINING {
+            return None;
+        }
+        let mut data: Value = serde_json::from_str(raw).ok()?;
+        let mut entry: Joining = serde_json::from_value(data["ports"]["joining"].take()).ok()?;
+        if entry.grants != PIN || !entry.sources.keys().eq(skills.choices.keys()) {
+            return None;
+        }
+        for (key, v) in &entry.offers {
+            let source = entry.sources.get(v.track.as_ref()?)?;
+            let [a] = v.awards.as_slice() else {
+                return None;
+            };
+            if self.offers.contains_key(key)
+                || v.kind != Kind::Entry
+                || &v.owner != source
+                || v.anchor.is_some()
+                || v.repeatable.is_some()
+                || a.rank != 1
+                || a.count == 0
+                || a.count > v.allowed.len()
+                || (v.fixed && a.count != v.allowed.len())
+                || v.allowed.windows(2).any(|p| p[0] >= p[1])
+                || v.allowed
+                    .iter()
+                    .any(|k| !skills.skills.contains_key(k) && !self.tools.contains_key(k))
+            {
+                return None;
+            }
+        }
+        self.offers.append(&mut entry.offers);
+        self.joined = true;
+        Some(())
+    }
+
     pub fn admit(raw: &str, skills: &super::Profile) -> Option<Self> {
         if format!("{:x}", Sha256::digest(raw.as_bytes())) != PIN {
             return None;
@@ -88,16 +140,11 @@ impl Grants {
         v.get("core")?.as_object()?;
         let q: Request = serde_json::from_value(v).ok()?;
         let owner = q.core.owner.clone();
-        let coords = [(owner.clone(), q.level)];
-        let picks: Vec<_> = q
-            .branch
-            .iter()
-            .map(|b| (owner.clone(), b.clone()))
-            .collect();
+        if q.path.is_some() && !self.joined {
+            return None;
+        }
+        let scope = Scope::for_path(ranks, &owner, q.level, q.branch.as_ref(), q.path.as_ref())?;
         let bonus = ranks.levels.get(q.level.checked_sub(1)?)?.bonus;
-        ranks.tracks.get(&owner)?.rows.get(q.level - 1)?;
-        let timeline = ranks.branches.as_ref()?.lookup(&coords, &picks)?;
-        let track = &timeline[&owner];
         let rows = skills.baseline(
             &ranks.training.as_ref()?.axes,
             &ranks.growth.as_ref()?.modifiers,
@@ -106,7 +153,7 @@ impl Grants {
         )?;
         self.resolve(
             &owner,
-            track,
+            &scope,
             bonus,
             rows,
             q.level,
@@ -120,7 +167,7 @@ impl Grants {
     fn resolve(
         &self,
         owner: &str,
-        track: &Value,
+        scope: &Scope,
         bonus: i32,
         mut rows: Value,
         level: usize,
@@ -140,7 +187,22 @@ impl Grants {
                         offer.awards.first()?.count,
                     ));
                 }
-                Kind::Award | Kind::Upgrade if offer.track.as_deref() == Some(owner) => {
+                Kind::Entry | Kind::Award | Kind::Upgrade => {
+                    let name = offer.track.as_ref()?;
+                    let Some(levels) = scope.clock.get(name) else {
+                        continue;
+                    };
+                    if offer.kind == Kind::Entry {
+                        if name != owner {
+                            due.push((
+                                (key.clone(), *levels.first()?, String::new()),
+                                offer,
+                                offer.awards.first()?.count,
+                            ));
+                        }
+                        continue;
+                    }
+                    let track = &scope.timeline[name];
                     let anchor = offer.anchor.as_ref()?;
                     for a in &offer.awards {
                         if track["occurrences"].as_array()?.iter().any(|row| {
@@ -148,7 +210,15 @@ impl Grants {
                                 && row["owner"] == offer.owner
                                 && row["rank"] == a.rank
                         }) {
-                            due.push(((key.clone(), a.rank, String::new()), offer, a.count));
+                            due.push((
+                                (
+                                    key.clone(),
+                                    *levels.get(a.rank.checked_sub(1)?)?,
+                                    String::new(),
+                                ),
+                                offer,
+                                a.count,
+                            ));
                         }
                     }
                 }
@@ -196,7 +266,12 @@ impl Grants {
                 .iter()
                 .filter(|item| !upgrade || (trained.contains(*item) && !upgraded.contains(*item)))
                 .collect();
-            let Some(mut picks) = selections.remove(&id) else {
+            let selected = if offer.fixed {
+                Some(offer.allowed.clone())
+            } else {
+                selections.remove(&id)
+            };
+            let Some(mut picks) = selected else {
                 if !selections.is_empty() {
                     return None;
                 }
@@ -237,7 +312,11 @@ impl Grants {
             v["scale"] = json!(scale);
         }
         rows["awards"] = json!(history);
-        rows["pending_branch"] = json!(track["pending"].as_bool()?);
+        let mut pending = false;
+        for name in scope.clock.keys() {
+            pending |= scope.timeline[name]["pending"].as_bool()?;
+        }
+        rows["pending_branch"] = json!(pending);
         Some(rows)
     }
 }
@@ -259,7 +338,10 @@ mod tests {
         let current = json!({"baseline":{"nav":{"value":-1,"sources":[]}}});
         crew().resolve(
             "crew",
-            &track,
+            &Scope {
+                clock: BTreeMap::from([("crew".into(), vec![1, 2, 3])]),
+                timeline: json!({"crew":track}),
+            },
             4,
             current,
             3,
@@ -292,7 +374,10 @@ mod tests {
         let run = |s: &str| {
             crew().resolve(
                 "crew",
-                &track,
+                &Scope {
+                    clock: BTreeMap::from([("crew".into(), vec![1, 2, 3])]),
+                    timeline: json!({"crew":track}),
+                },
                 2,
                 current.clone(),
                 1,
@@ -306,5 +391,65 @@ mod tests {
         assert_eq!(v["awards"].as_array().unwrap().len(), 2);
         assert_eq!(v["pending_branch"], true);
         assert!(run("a").is_none());
+    }
+    #[test]
+    fn a_joining_course_can_supply_a_same_step_upgrade_only_once() {
+        let mut v = crew();
+        let entry = |fixed: bool| {
+            serde_json::from_value(json!({
+            "kind":"entry","owner":"entry","track":"crew","label":"Course",
+            "allowed":[if fixed {"radio"}else{"nav"}],"awards":[{"rank":1,"count":1}],"fixed":fixed
+        })).unwrap()
+        };
+        v.offers.insert("cert".into(), entry(true));
+        v.offers.insert("nav".into(), entry(false));
+        let watch = v.offers.get_mut("watch").unwrap();
+        watch.awards[0].rank = 1;
+        let info = json!({"crew":{"pending":false,"occurrences":[{"rank":1,"owner":"bridge","anchor":"duty"}]},
+            "science":{"pending":true,"occurrences":[]}});
+        let scope = Scope {
+            clock: BTreeMap::from([("crew".into(), vec![2, 4]), ("science".into(), vec![1, 3])]),
+            timeline: info,
+        };
+        let baseline = json!({"baseline":{"nav":{"value":-1,"sources":[]}}});
+        let lookup = |selections| {
+            v.resolve(
+                "science",
+                &scope,
+                3,
+                baseline.clone(),
+                4,
+                None,
+                vec![],
+                selections,
+            )
+        };
+        let pick = |name: &str, at: usize, value: &str| {
+            (
+                (name.to_string(), at, String::new()),
+                vec![value.to_string()],
+            )
+        };
+        let first = pick("nav", 2, "nav");
+        let second = pick("watch", 2, "nav");
+        assert_eq!(lookup(vec![]).unwrap()["next"]["id"], json!(["nav", 2, ""]));
+        assert_eq!(
+            lookup(vec![first.clone()]).unwrap()["next"]["allowed"],
+            json!(["nav"])
+        );
+        let result = lookup(vec![first.clone(), second.clone()]).unwrap();
+        assert_eq!(
+            result["awards"],
+            json!([pick("cert", 2, "radio"), first, second])
+        );
+        assert_eq!(result["baseline"]["nav"]["value"], 8);
+        assert_eq!(result["pending_branch"], true);
+        assert!(lookup(vec![
+            pick("cert", 2, "radio"),
+            first.clone(),
+            second.clone()
+        ])
+        .is_none());
+        assert!(lookup(vec![pick("nav", 4, "nav"), second]).is_none());
     }
 }
