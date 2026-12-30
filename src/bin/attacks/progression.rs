@@ -1,10 +1,86 @@
-//! Immutable progression coordinates. These confer no ownership or permission.
-use serde::Deserialize;
+//! Immutable progression coordinates and prospective score checks. These confer no ownership or permission.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PIN: &str = "31703a00ee6a583bc355907eaaf820756daa630f70428d9722ad49fffd069ef5";
+
+const ENTRY_PIN: &str = "8dea94f04dbc2bbb76f0ea1a946bb087a02fd5a9a39cb493ecc6558341adb76f";
+
+#[derive(Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    All,
+    Any,
+}
+
+impl Mode {
+    // One decisive observation settles a group even with missing inputs.
+    fn reduce(self, values: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+        let decisive = matches!(self, Self::Any);
+        let mut result = Some(!decisive);
+        for value in values {
+            if value == Some(decisive) {
+                return value;
+            }
+            if value.is_none() {
+                result = None;
+            }
+        }
+        result
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Clause {
+    mode: Mode,
+    fields: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    scope: String,
+    minimum: i32,
+    clauses: BTreeMap<String, Clause>,
+}
+
+impl Entry {
+    fn evaluate<T>(
+        &self,
+        held: &BTreeMap<String, T>,
+        scores: &BTreeMap<String, i32>,
+        at_cap: bool,
+    ) -> Value {
+        let mut checks = BTreeMap::new();
+        let mut outcomes = BTreeMap::new();
+        for (key, clause) in &self.clauses {
+            let met = clause.mode.reduce(
+                clause
+                    .fields
+                    .iter()
+                    .map(|f| scores.get(f).map(|v| *v >= self.minimum)),
+            );
+            checks.insert(
+                key,
+                json!({"mode":clause.mode,"fields":clause.fields,"met":met}),
+            );
+            outcomes.insert(key, met);
+        }
+        let current = Mode::All.reduce(held.keys().map(|key| outcomes[key]));
+        let mut candidates = BTreeMap::new();
+        if !at_cap {
+            for (key, outcome) in outcomes {
+                if !held.contains_key(key) {
+                    candidates.insert(key, Mode::All.reduce([current, outcome].into_iter()));
+                }
+            }
+        }
+        json!({"minimum":self.minimum,"checks":checks,"candidates":candidates,"at_cap":at_cap})
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,11 +102,17 @@ pub struct Progression {
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
+    entry: Option<Entry>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Entry {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        scores: BTreeMap<String, i32>,
+    },
     Points {
         points: u64,
     },
@@ -42,7 +124,8 @@ enum Request {
 
 impl Progression {
     pub fn admit(raw: &str) -> Option<Self> {
-        if format!("{:x}", Sha256::digest(raw.as_bytes())) != PIN {
+        let hash = format!("{:x}", Sha256::digest(raw.as_bytes()));
+        if hash != PIN && hash != ENTRY_PIN {
             return None;
         }
         let mut program: Value = serde_json::from_str(raw).ok()?;
@@ -70,25 +153,44 @@ impl Progression {
         {
             return None;
         }
+        if let Some(entry) = &profile.entry {
+            if entry.scope != "all_held_and_new"
+                || !entry.clauses.keys().eq(profile.tracks.keys())
+                || entry.clauses.values().any(|clause| {
+                    clause.fields.is_empty()
+                        || clause.fields.iter().any(|f| f.trim().is_empty())
+                        || clause.fields.iter().collect::<BTreeSet<_>>().len()
+                            != clause.fields.len()
+                })
+            {
+                return None;
+            }
+        }
         Some(profile)
     }
 
     pub fn lookup(&self, input: Value) -> Option<Value> {
+        input.as_object()?;
         let query: Request = serde_json::from_value(input).ok()?;
+        let scores = match &query {
+            Request::Entry { scores, .. } => Some(scores),
+            _ => None,
+        };
         let mut local = BTreeMap::new();
-        let total = match query {
+        let total = match &query {
             Request::Points { points } => {
-                self.levels.partition_point(|row| row.threshold <= points)
+                self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Ranks { ranks, total } => {
+            Request::Ranks { ranks, total } | Request::Entry { ranks, total, .. } => {
+                let total = *total;
                 if total == 0 || total > self.levels.len() || ranks.len() > self.tracks.len() {
                     return None;
                 }
                 let mut sum = 0usize;
                 for (key, rank) in ranks {
-                    sum = sum.checked_add(rank)?;
-                    let row = self.tracks.get(&key)?.rows.get(rank.checked_sub(1)?)?;
-                    if local.insert(key, row).is_some() {
+                    sum = sum.checked_add(*rank)?;
+                    let row = self.tracks.get(key)?.rows.get(rank.checked_sub(1)?)?;
+                    if local.insert(key.clone(), row).is_some() {
                         return None;
                     }
                 }
@@ -98,6 +200,13 @@ impl Progression {
                 total
             }
         };
+        if let Some(values) = scores {
+            return Some(
+                self.entry
+                    .as_ref()?
+                    .evaluate(&local, values, total == self.levels.len()),
+            );
+        }
         let row = self.levels.get(total.checked_sub(1)?)?;
         Some(json!({"total":total,"threshold":row.threshold,"bonus":row.bonus,"tracks":local}))
     }
@@ -135,6 +244,7 @@ mod tests {
     fn no_guessing() {
         let p = Progression::parse(example()).unwrap();
         for bad in [
+            json!([1]),
             json!({"points":1,"total":1,"ranks":[["alpha",1]]}),
             json!({"points":-1}),
             json!({"points":2.1}),
@@ -156,5 +266,75 @@ mod tests {
         config["levels"][2]["threshold"] = json!(7);
         assert!(Progression::parse(config).is_none());
         assert!(Progression::admit(&example().to_string()).is_none());
+    }
+
+    fn extended() -> Value {
+        let mut program = example();
+        program["entry"] = json!({"scope":"all_held_and_new","minimum":-2,"clauses":{
+            "alpha":{"mode":"any","fields":["oak","elm"]},
+            "beta":{"mode":"all","fields":["ash","yew"]}
+        }});
+        program
+    }
+
+    #[test]
+    fn prospective_only() {
+        let p = Progression::parse(extended()).unwrap();
+        let old = Progression::parse(example()).unwrap();
+        let mut query = json!({"ranks":[["alpha",1]],"total":1});
+        assert_eq!(p.lookup(query.clone()), old.lookup(query.clone()));
+        query["scores"] = json!({"oak":-2,"ash":-1,"yew":0});
+        assert!(old.lookup(query.clone()).is_none());
+        let yes = p.lookup(query.clone()).unwrap();
+        assert_eq!(yes["candidates"], json!({"beta":true}));
+        assert_eq!(
+            yes["checks"]["alpha"],
+            json!({"met":true,"fields":["oak","elm"],"mode":"any"})
+        );
+        for (values, outcome) in [
+            (json!({"oak":-3,"ash":-2,"yew":0}), Value::Null),
+            (json!({"oak":-2,"ash":-2}), Value::Null),
+            (json!({"oak":-3,"elm":-3}), json!(false)),
+            (json!({"yew":-3}), json!(false)),
+        ] {
+            query["scores"] = values;
+            assert_eq!(
+                p.lookup(query.clone()).unwrap()["candidates"],
+                json!({"beta":outcome})
+            );
+        }
+        query["total"] = json!(3);
+        query["ranks"] = json!([["alpha", 3]]);
+        let capped = p.lookup(query).unwrap();
+        assert_eq!(capped["at_cap"], json!(true));
+        assert_eq!(capped["candidates"], json!({}));
+    }
+
+    #[test]
+    fn entry_validation() {
+        let p = Progression::parse(extended()).unwrap();
+        for scores in [
+            Value::Null,
+            json!([]),
+            json!({"elm":true}),
+            json!({"elm":4.5}),
+            json!({"oak":"2"}),
+        ] {
+            assert!(p
+                .lookup(json!({"ranks":[["alpha",1]],"total":1,"scores":scores}))
+                .is_none());
+        }
+        for (path, bad) in [
+            ("/entry/scope", json!("new")),
+            ("/entry/clauses", json!({})),
+            ("/entry/clauses/alpha/mode", json!("one")),
+            ("/entry/clauses/alpha/fields", json!([])),
+            ("/entry/clauses/beta/fields", json!(["", "x"])),
+            ("/entry/clauses/beta/fields", json!(["x", "x"])),
+        ] {
+            let mut program = extended();
+            *program.pointer_mut(path).unwrap() = bad;
+            assert!(Progression::parse(program).is_none());
+        }
     }
 }
