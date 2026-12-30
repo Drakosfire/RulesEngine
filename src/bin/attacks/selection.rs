@@ -1,0 +1,103 @@
+//! Source-local choice domains. No acquired choices, balances or execution authority.
+use super::{capacity::Pools, json, BTreeMap, BTreeSet, Deserialize, Track, Value};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    prepared: String,
+    cantrips: Option<String>,
+    requires_collection: bool,
+    options: BTreeMap<String, u32>,
+    holds: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Selection {
+    labels: BTreeMap<String, String>,
+    sources: BTreeMap<String, Source>,
+}
+
+type Row = BTreeMap<String, Option<String>>;
+fn count(row: &Row, field: &str) -> Option<u32> {
+    row.get(field)?.as_ref()?.parse().ok().filter(|&n| n > 0)
+}
+
+impl Selection {
+    pub(super) fn validate(&self, tracks: &BTreeMap<String, Track>, pools: &Pools) -> Option<()> {
+        if self.sources.is_empty()
+            || self.labels.is_empty()
+            || self
+                .labels
+                .iter()
+                .any(|(id, v)| id.is_empty() || v.trim().is_empty())
+            || self.labels.values().collect::<BTreeSet<_>>().len() != self.labels.len()
+            || !pools.covers(self.sources.keys())
+        {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        for (key, s) in &self.sources {
+            if s.options.is_empty()
+                || Some(&s.prepared) == s.cantrips.as_ref()
+                || s.holds.iter().any(|(id, why)| {
+                    s.options.contains_key(id)
+                        || !matches!(why.as_str(), "conflicting_classification" | "missing_row")
+                })
+                || s.options.values().any(|&v| v == 0 && s.cantrips.is_none())
+            {
+                return None;
+            }
+            for id in s.options.keys().chain(s.holds.keys()) {
+                self.labels.get(id)?;
+                seen.insert(id);
+            }
+            for row in &tracks.get(key)?.rows {
+                count(row, &s.prepared)?;
+                if let Some(f) = &s.cantrips {
+                    count(row, f)?;
+                }
+                pools.local_ceiling(key, row)?;
+            }
+        }
+        (seen.len() == self.labels.len()).then_some(())
+    }
+
+    pub(super) fn lookup(&self, pools: &Pools, local: &BTreeMap<String, &Row>) -> Option<Value> {
+        let mut result = BTreeMap::new();
+        for (key, row) in local {
+            let Some(s) = self.sources.get(key) else {
+                continue;
+            };
+            let ceiling = pools.local_ceiling(key, row)?;
+            let free = match &s.cantrips {
+                Some(f) => count(row, f)?,
+                None => 0,
+            };
+            let mut options = BTreeMap::new();
+            for (id, &tier) in &s.options {
+                let status = if tier == 0 {
+                    "cantrip"
+                } else if tier > ceiling {
+                    "higher"
+                } else if s.requires_collection {
+                    "collection"
+                } else {
+                    "ordinary"
+                };
+                options.insert(id, json!([self.labels.get(id)?, tier, status]));
+            }
+            for (id, why) in &s.holds {
+                options.insert(id, json!([self.labels.get(id)?, null, why]));
+            }
+            result.insert(
+                key,
+                json!({
+                    "ceiling":ceiling, "prepared":count(row,&s.prepared)?,
+                    "cantrips":free, "options":options
+                }),
+            );
+        }
+        Some(json!({"sources":result,"otherwise":"outside"}))
+    }
+}
