@@ -25,6 +25,8 @@ mod branches;
 mod capacity;
 #[path = "collections.rs"]
 mod collections;
+#[path = "equipment_training.rs"]
+mod equipment_training;
 #[path = "fixed.rs"]
 mod fixed;
 #[path = "growth.rs"]
@@ -142,6 +144,8 @@ pub struct Progression {
     collections: Option<Vec<collections::Rule>>,
     #[serde(skip)]
     alternatives: Option<BTreeMap<String, alternatives::Group>>,
+    #[serde(skip)]
+    equipment_training: Option<equipment_training::Terms>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -186,6 +190,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    EquipmentTraining {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        equipment_training: equipment_training::Observation,
     },
     Alternatives {
         ranks: Vec<(String, usize)>,
@@ -383,6 +392,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::EquipmentTraining { ranks, total, .. }
             | Request::Alternatives { ranks, total, .. }
             | Request::Collection { ranks, total, .. }
             | Request::Fixed { ranks, total, .. }
@@ -452,6 +462,14 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::EquipmentTraining {
+            ranks,
+            equipment_training,
+            ..
+        } = query
+        {
+            return self.equipment_training(ranks.as_slice(), equipment_training);
         }
         if let Request::Alternatives {
             ranks,
