@@ -119,7 +119,16 @@ pub(super) fn contextual(
 ) -> Result<()> {
     let mut seen: Set<_> = active.iter().map(|m| m.id.clone()).collect();
     for (id, who) in raw.as_object().ok_or(InvalidRequest)? {
-        let target: String = decode(who)?;
+        // A host-proven outgoing penalty applies to the first attack only,
+        // even if the action asks for several independently targeted rolls.
+        let (target, advantage): (String, bool) = if who.is_object() {
+            if who != &serde_json::json!({"outgoing":caster,"mode":"disadvantage"}) {
+                return Err(InvalidRequest);
+            }
+            (caster.to_owned(), false)
+        } else {
+            (decode(who)?, true)
+        };
         if id.trim().is_empty() || !seen.insert(id.clone()) || !snap.actors.contains_key(&target) {
             return Err(InvalidRequest);
         }
@@ -127,7 +136,7 @@ pub(super) fn contextual(
             id: id.clone(),
             incoming: target != caster,
             target,
-            advantage: true,
+            advantage,
         });
     }
     Ok(())

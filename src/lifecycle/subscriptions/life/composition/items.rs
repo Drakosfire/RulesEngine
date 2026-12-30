@@ -176,6 +176,19 @@ impl Factory {
             w
         };
         let base = spec.clone();
+        let mastered = actor["equipment"]["choices"][slot]["mastered"] == true;
+        if mastered {
+            let effect = &t["effects"][key(&w["mastery"])?];
+            check(
+                actor["equipment"]["choices"][slot]["trained"] == true
+                    && (effect["requires_light_extra_attack"] == true
+                        || effect["maximum_rolls"] == 1
+                            && matches!(
+                                effect["mode"].as_str(),
+                                Some("advantage" | "disadvantage")
+                            )),
+            )?;
+        }
         if let Some(extra) = x.get("extra") {
             check(
                 (1..=10).contains(&num(&extra["dice"])?)
@@ -186,6 +199,12 @@ impl Factory {
         }
         q["grant"] = json!({"actor":a,"revision":q["revision"],"action":program,"eligible":true});
         q["strike"] = json!({"target":target,"kind":"weapon","mode":mode,"weapon":slot,"hands":x["hands"],"faces":vec![1;n]});
+        if mastered {
+            q["strike"]["mastery"] = json!(true);
+        }
+        if x["followup"] == true {
+            q["strike"]["extra"] = json!("light");
+        }
         let probe = |q: &Value| offer::probe((life, policy), t, q, &self.0["programs"]);
         probe(q)?;
         let Some(roll) = s.ask(json!({"kind":"attack","pools":[{"dice":n,"sides":20}]}))? else {
