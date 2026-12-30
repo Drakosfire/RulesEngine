@@ -60,23 +60,23 @@ type Scores = BTreeMap<String, usize>;
 type Clock = BTreeMap<String, Vec<usize>>;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Path {
+pub(super) struct Path {
     ranks: Vec<(String, usize)>,
-    order: Vec<String>,
+    pub(super) order: Vec<String>,
     branches: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    path: Option<Path>,
-    owner: String,
-    level: usize,
-    branch: Option<String>,
-    background: String,
-    lineage: Option<String>,
-    observations: Vec<(usize, Scores)>,
-    chosen: Vec<Selection>,
+pub(super) struct Request {
+    pub(super) path: Option<Path>,
+    pub(super) owner: String,
+    pub(super) level: usize,
+    pub(super) branch: Option<String>,
+    pub(super) background: String,
+    pub(super) lineage: Option<String>,
+    pub(super) observations: Vec<(usize, Scores)>,
+    pub(super) chosen: Vec<Selection>,
 }
 
 struct Window<'a> {
@@ -88,29 +88,13 @@ struct Window<'a> {
     pending: bool,
 }
 
-impl Elections {
-    pub fn admit(raw: &str, rank_pin: &str, grant_pin: &str) -> Option<Self> {
-        if format!("{:x}", Sha256::digest(raw.as_bytes())) != PIN {
-            return None;
-        }
-        let mut v: Value = serde_json::from_str(raw).ok()?;
-        let data: Self = serde_json::from_value(v["ports"]["elections"].take()).ok()?;
-        if data.progression != rank_pin
-            || data.grants != grant_pin
-            || data.options.is_empty()
-            || data.pending.keys().any(|k| data.awards.contains_key(k))
-        {
-            return None;
-        }
-        Some(data)
-    }
+pub(super) struct Scope {
+    pub(super) clock: Clock,
+    pub(super) timeline: Value,
+}
 
-    pub fn lookup(&self, p: &Progression, v: Value) -> Option<Value> {
-        v.as_object()?;
-        if v.get("path").is_some_and(Value::is_null) {
-            return None;
-        }
-        let q: Request = serde_json::from_value(v).ok()?;
+impl Scope {
+    pub(super) fn checked(p: &Progression, q: &Request) -> Option<Self> {
         // Both routes feed the same evaluator. Each local coordinate points
         // to the total level when that occurrence first became available.
         let (clock, picks) = if let Some(path) = &q.path {
@@ -145,6 +129,72 @@ impl Elections {
             .map(|(k, levels)| (k.clone(), levels.len()))
             .collect();
         let timeline = p.branches.as_ref()?.lookup(&coords, &picks)?;
+        Some(Self { clock, timeline })
+    }
+}
+
+impl Path {
+    // Fold only changes earned strictly before a first entry. Reuse the
+    // same entry comparison as the independently reported path.
+    pub(super) fn compare(
+        &self,
+        p: &Progression,
+        history: &BTreeMap<usize, Scores>,
+    ) -> Option<Value> {
+        let entry = p.entry.as_ref()?;
+        let mut observations = Vec::new();
+        let mut held = BTreeMap::new();
+        for (i, owner) in self.order.iter().enumerate() {
+            if held.insert(owner, ()).is_some() || i == 0 {
+                continue;
+            }
+            let scores = preceding(history, i + 1)?;
+            let mut facts = BTreeMap::new();
+            for track in held.keys() {
+                for axis in &entry.clauses.get(*track)?.fields {
+                    facts.insert(axis, *scores.get(axis)?);
+                }
+            }
+            observations.push((i + 1, facts));
+        }
+        let mut result = p.lookup(json!({"ranks": self.ranks, "total": self.order.len(),
+             "path":{"order":self.order,"observations":observations}}))?;
+        Some(result["entries"].take())
+    }
+}
+
+fn preceding(history: &BTreeMap<usize, Scores>, at: usize) -> Option<&Scores> {
+    Some(history.range(..at).next_back()?.1)
+}
+
+impl Elections {
+    pub fn admit(raw: &str, rank_pin: &str, grant_pin: &str) -> Option<Self> {
+        if format!("{:x}", Sha256::digest(raw.as_bytes())) != PIN {
+            return None;
+        }
+        let mut v: Value = serde_json::from_str(raw).ok()?;
+        let data: Self = serde_json::from_value(v["ports"]["elections"].take()).ok()?;
+        if data.progression != rank_pin
+            || data.grants != grant_pin
+            || data.options.is_empty()
+            || data.pending.keys().any(|k| data.awards.contains_key(k))
+        {
+            return None;
+        }
+        Some(data)
+    }
+
+    pub fn lookup(&self, p: &Progression, v: Value) -> Option<Value> {
+        v.as_object()?;
+        if v.get("path").is_some_and(Value::is_null) {
+            return None;
+        }
+        let q: Request = serde_json::from_value(v).ok()?;
+        let scope = Scope::checked(p, &q)?;
+        self.check(p, &q, &scope)
+    }
+
+    pub(super) fn check(&self, p: &Progression, q: &Request, scope: &Scope) -> Option<Value> {
         let axes = &p.training.as_ref()?.axes;
         let offsets = &p.growth.as_ref()?.modifiers;
         for (_, values) in &q.observations {
@@ -155,7 +205,7 @@ impl Elections {
                 offsets.get(score.checked_sub(1)?)?;
             }
         }
-        self.resolve(&q, &timeline, &clock)
+        self.resolve(q, &scope.timeline, &scope.clock)
     }
 
     fn resolve(&self, q: &Request, timeline: &Value, clock: &Clock) -> Option<Value> {
@@ -370,6 +420,16 @@ impl Elections {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_entry_uses_only_previously_earned_values() {
+        let history = BTreeMap::from([
+            (0, BTreeMap::from([("heat".into(), 2)])),
+            (3, BTreeMap::from([("heat".into(), 4)])),
+        ]);
+        assert!(preceding(&history, 0).is_none());
+        assert_eq!(preceding(&history, 3).unwrap()["heat"], 2);
+        assert_eq!(preceding(&history, 4).unwrap()["heat"], 4);
+    }
     fn crew() -> Elections {
         serde_json::from_value(json!({
     "progression":"base","grants":"base","pending":{},
