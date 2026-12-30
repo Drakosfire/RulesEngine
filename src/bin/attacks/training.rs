@@ -4,7 +4,7 @@ use super::{json, BTreeMap, BTreeSet, Deserialize, Track, Value};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Profile {
-    axes: Vec<String>,
+    pub(super) axes: Vec<String>,
     limit: usize,
     initial: BTreeMap<String, Initial>,
     grants: BTreeMap<String, Grant>,
