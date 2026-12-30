@@ -175,6 +175,11 @@ enum Request {
         total: usize,
         branches: Vec<(String, String)>,
     },
+    Roster {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        roster: selection::Roster,
+    },
     Revise {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -322,6 +327,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Roster { ranks, total, .. }
             | Request::Revise { ranks, total, .. }
             | Request::Windows { ranks, total, .. }
             | Request::Choices { ranks, total, .. }
@@ -385,6 +391,12 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Roster { roster, .. } = &query {
+            return self
+                .selection
+                .as_ref()?
+                .roster(roster, self.pools.as_ref()?, &local);
         }
         if let Request::Revise {
             ranks, proposal, ..
@@ -641,6 +653,46 @@ mod tests {
             let mut program = extended();
             *program.pointer_mut(path).unwrap() = bad;
             assert!(Progression::parse(program).is_none());
+        }
+    }
+
+    #[test]
+    fn observations_keep_sources_separate_without_a_change_event() {
+        let mut p = capacity();
+        p["selection"] = json!({"labels":{"x":"Rope","y":"Wire","z":"Drum","t":"Sand","v":"Stone"},
+        "sources":{
+          "alpha":{"prepared":"p","requires_collection":true,"options":{"x":1,"y":2},"holds":{"t":"missing_row"}},
+          "beta":{"prepared":"q","requires_collection":false,"options":{"x":1},"holds":{}},
+          "other":{"prepared":"u","cantrips":"v","requires_collection":false,"options":{"y":2,"z":0,"v":0},"holds":{}}
+        }});
+        let model = Progression::parse(p).unwrap();
+        let mut q = json!({"ranks":[["alpha",1],["other",2]],"total":3,
+          "roster":{"source":"other","cantrips":["z","v"],"prepared":{"selected":["y"]}}});
+        assert_eq!(
+            model.lookup(q.clone()).unwrap(),
+            json!({"source":"other",
+          "cantrips":[{"id":"v","label":"Stone","tier":0},{"id":"z","label":"Drum","tier":0}],
+          "prepared":[{"id":"y","label":"Wire","tier":2}]})
+        );
+        for free in [
+            json!(["v", "v"]),
+            json!(["z"]),
+            json!(["y", "v"]),
+            json!(["v", "x"]),
+        ] {
+            q["roster"]["cantrips"] = free;
+            assert!(model.lookup(q.clone()).is_none());
+        }
+        q["roster"] = json!({"source":"alpha","cantrips":[],"prepared":{"selected":["x"],"collection":["x"]}});
+        assert!(model.lookup(q.clone()).is_some());
+        for set in [
+            json!({"selected":["x"]}),
+            json!({"selected":["y"],"collection":["y"]}),
+            json!({"selected":["x"],"collection":["x","t"]}),
+            json!({"selected":["x"],"collection":[]}),
+        ] {
+            q["roster"]["prepared"] = set;
+            assert!(model.lookup(q.clone()).is_none());
         }
     }
 
