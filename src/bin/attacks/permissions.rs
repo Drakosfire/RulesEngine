@@ -44,6 +44,7 @@ pub struct Permissions(BTreeMap<String, Vec<Value>>, Value);
 #[serde(deny_unknown_fields)]
 struct Selection {
     classes: BTreeMap<String, u8>,
+    proficiency: u8,
     selected: Vec<String>,
 }
 
@@ -55,7 +56,7 @@ pub fn selection(table: &Value, input: Value) -> Option<Value> {
     }
     let (class, rank) = facts.classes.first_key_value()?;
     let row = &table[class];
-    if row["rank"] != *rank {
+    if row["rank"] != *rank || row["proficiency"] != facts.proficiency {
         return hold("class levels");
     }
     if row["limit"] != facts.selected.len() {
@@ -74,7 +75,7 @@ pub fn selection(table: &Value, input: Value) -> Option<Value> {
 impl Permissions {
     pub fn install(&mut self, raw: &str, read: impl Fn(&str) -> Option<String>) -> Option<Value> {
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
-        if hash(raw) != "ef49270c898c081657ea60248096e6e34a1e6e3d58153b9b1a30f1f1aab98e85" {
+        if hash(raw) != "11588529ca2c037db5d64da8b8a92f0da01ad51856d42bbfb3e5a5d1a81b8f63" {
             return None;
         }
         let data: Value = serde_json::from_str(raw).ok()?;
@@ -233,10 +234,11 @@ mod tests {
     use super::*;
     #[test]
     fn scoped_selection() {
-        let t = json!({"x":{"source":"z","rank":1,"limit":2,"allowed":{"a":{},"b":{}}}});
-        let q = json!({"classes":{"x":1},"selected":["a","b"]});
+        let t = json!({"x":{"source":"z","rank":1,"proficiency":2,"limit":2,"allowed":{"a":{},"b":{}}}});
+        let q = json!({"classes":{"x":1},"selected":["a","b"],"proficiency":2});
         assert_eq!(selection(&t, q.clone()).unwrap()["provider"], "z");
         for (key, value) in [
+            ("proficiency", json!(8)),
             ("selected", json!(["a"])),
             ("selected", json!(["a", "a"])),
             ("selected", json!(["a", "c"])),
