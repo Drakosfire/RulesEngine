@@ -18,6 +18,8 @@ struct Source {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Selection {
+    #[serde(skip)]
+    free_changes: Option<BTreeMap<String, revisions::Rule>>,
     changes: Option<BTreeMap<String, revisions::Rule>>,
     labels: BTreeMap<String, String>,
     sources: BTreeMap<String, Source>,
@@ -38,6 +40,20 @@ impl Source {
 }
 
 impl Selection {
+    pub(super) fn attach(&mut self, rules: Value) -> Option<()> {
+        let rules: BTreeMap<String, revisions::Rule> = serde_json::from_value(rules).ok()?;
+        let owners = self
+            .sources
+            .iter()
+            .filter(|(_, s)| s.cantrips.is_some())
+            .map(|(k, _)| k);
+        if self.free_changes.is_some() || rules.is_empty() || !rules.keys().eq(owners) {
+            return None;
+        }
+        self.free_changes = Some(rules);
+        Some(())
+    }
+
     pub(super) fn validate(&self, tracks: &BTreeMap<String, Track>, pools: &Pools) -> Option<()> {
         if self
             .changes

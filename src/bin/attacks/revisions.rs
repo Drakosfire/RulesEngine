@@ -48,6 +48,17 @@ pub(in super::super) struct Proposal {
     after: Set,
 }
 
+fn free_set<'a>(ids: &'a [String], src: &super::Source, row: &Row) -> Option<BTreeSet<&'a str>> {
+    let free: BTreeSet<_> = ids.iter().map(String::as_str).collect();
+    if free.len() != ids.len()
+        || free.len() != src.free_count(row)? as usize
+        || free.iter().any(|id| src.options.get(*id) != Some(&0))
+    {
+        return None;
+    }
+    Some(free)
+}
+
 impl Set {
     fn check(
         &self,
@@ -55,7 +66,14 @@ impl Set {
         src: &super::Source,
         row: &Row,
         pools: &Pools,
+        free: bool,
     ) -> Option<BTreeSet<&str>> {
+        if free {
+            if self.collection.is_some() {
+                return None;
+            }
+            return free_set(&self.selected, src, row);
+        }
         let ceiling = pools.local_ceiling(key, row)?;
         let eligible = |id: &str| src.options.get(id).is_some_and(|&t| t > 0 && t <= ceiling);
         let selected: BTreeSet<_> = self.selected.iter().map(String::as_str).collect();
@@ -101,14 +119,8 @@ impl Selection {
         let key = &snapshot.source;
         let row = local.get(key)?;
         let src = self.sources.get(key)?;
-        let free: BTreeSet<_> = snapshot.cantrips.iter().map(String::as_str).collect();
-        if free.len() != snapshot.cantrips.len()
-            || free.len() != src.free_count(row)? as usize
-            || free.iter().any(|id| src.options.get(*id) != Some(&0))
-        {
-            return None;
-        }
-        let selected = snapshot.prepared.check(key, src, row, pools)?;
+        let free = free_set(&snapshot.cantrips, src, row)?;
+        let selected = snapshot.prepared.check(key, src, row, pools, false)?;
         let describe = |ids: BTreeSet<&str>| {
             ids.into_iter()
                 .map(|id| {
@@ -123,8 +135,20 @@ impl Selection {
 }
 
 impl Selection {
-    pub(in super::super) fn windows(&self, local: &BTreeMap<String, &Row>) -> Option<Value> {
-        let changes = self.changes.as_ref()?;
+    fn policies(&self, free: bool) -> Option<&BTreeMap<String, Rule>> {
+        if free {
+            self.free_changes.as_ref()
+        } else {
+            self.changes.as_ref()
+        }
+    }
+
+    pub(in super::super) fn windows(
+        &self,
+        local: &BTreeMap<String, &Row>,
+        free: bool,
+    ) -> Option<Value> {
+        let changes = self.policies(free)?;
         let rules: BTreeMap<_, _> = changes
             .iter()
             .filter(|(key, _)| local.contains_key(*key))
@@ -137,27 +161,29 @@ impl Selection {
     pub(in super::super) fn revise(
         &self,
         proposal: &Proposal,
+        free: bool,
         ranks: &[(String, usize)],
         tracks: &BTreeMap<String, Track>,
         pools: &Pools,
     ) -> Option<Value> {
         let key = &proposal.source;
-        let policy = self.changes.as_ref()?.get(key)?;
+        let policy = self.policies(free)?.get(key)?;
         let src = self.sources.get(key)?;
         let rank = ranks.iter().find(|(id, _)| id == key)?.1;
         let rows = &tracks.get(key)?.rows;
         let at = rank.checked_sub(1)?;
         let current = rows.get(at)?;
-        let after = proposal.after.check(key, src, current, pools)?;
+        let after = proposal.after.check(key, src, current, pools, free)?;
         let (before, event) = match (&proposal.moment, &proposal.before) {
             (Moment::Initial, None) if at == 0 => (BTreeSet::new(), None),
             (Moment::Advance, Some(old)) => (
-                old.check(key, src, rows.get(at.checked_sub(1)?)?, pools)?,
+                old.check(key, src, rows.get(at.checked_sub(1)?)?, pools, free)?,
                 Some(Event::Advance),
             ),
-            (Moment::Refresh, Some(old)) => {
-                (old.check(key, src, current, pools)?, Some(Event::Refresh))
-            }
+            (Moment::Refresh, Some(old)) => (
+                old.check(key, src, current, pools, free)?,
+                Some(Event::Refresh),
+            ),
             _ => return None,
         };
         let allowance = if event != Some(policy.event) {
