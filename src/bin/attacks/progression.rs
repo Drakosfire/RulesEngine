@@ -4,11 +4,14 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "branches.rs"]
+mod branches;
 #[path = "capacity.rs"]
 mod capacity;
 #[path = "selection.rs"]
 mod selection;
 
+const BRANCH_PIN: &str = "6de76a40e5d988ea7aef13138a6fb482c03b38fdd6243ed8b55257d598808cd4";
 const CHANGE_PIN: &str = "09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166";
 const SELECTION_PIN: &str = "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14";
 
@@ -114,11 +117,17 @@ pub struct Progression {
     entry: Option<Entry>,
     pools: Option<capacity::Pools>,
     selection: Option<selection::Selection>,
+    branches: Option<branches::Schedules>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Milestones {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        branches: Vec<(String, String)>,
+    },
     Revise {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -161,6 +170,7 @@ impl Progression {
             && hash != POOL_PIN
             && hash != SELECTION_PIN
             && hash != CHANGE_PIN
+            && hash != BRANCH_PIN
         {
             return None;
         }
@@ -208,6 +218,9 @@ impl Progression {
         if let Some(choices) = &profile.selection {
             choices.validate(&profile.tracks, profile.pools.as_ref()?)?;
         }
+        if let Some(schedules) = &profile.branches {
+            schedules.validate(&profile.tracks)?;
+        }
         Some(profile)
     }
 
@@ -223,7 +236,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Revise { ranks, total, .. }
+            Request::Milestones { ranks, total, .. }
+            | Request::Revise { ranks, total, .. }
             | Request::Windows { ranks, total, .. }
             | Request::Choices { ranks, total, .. }
             | Request::Pools { ranks, total, .. }
@@ -247,6 +261,12 @@ impl Progression {
                 total
             }
         };
+        if let Request::Milestones {
+            ranks, branches, ..
+        } = &query
+        {
+            return self.branches.as_ref()?.lookup(ranks, branches);
+        }
         if let Request::Revise {
             ranks, proposal, ..
         } = &query
