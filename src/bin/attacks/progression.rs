@@ -10,6 +10,9 @@ mod branches;
 mod capacity;
 #[path = "growth.rs"]
 mod growth;
+#[path = "training.rs"]
+mod training;
+const TRAINING_PIN: &str = "e6a99904b8da18e1cf6fb9f1a75e4e1d1f359f0bd69f7017029ad50dc715a352";
 #[path = "selection.rs"]
 mod selection;
 
@@ -122,11 +125,17 @@ pub struct Progression {
     selection: Option<selection::Selection>,
     branches: Option<branches::Schedules>,
     growth: Option<growth::Profile>,
+    training: Option<training::Profile>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Training {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        training: training::Observation,
+    },
     Growth {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -186,6 +195,7 @@ impl Progression {
             && hash != CHANGE_PIN
             && hash != BRANCH_PIN
             && hash != GROWTH_PIN
+            && hash != TRAINING_PIN
         {
             return None;
         }
@@ -239,6 +249,10 @@ impl Progression {
         if let Some(profile_growth) = &profile.growth {
             profile_growth.validate(&profile.tracks)?;
         }
+        if let Some(training) = &profile.training {
+            profile.growth.as_ref()?;
+            training.validate(&profile.tracks)?;
+        }
         Some(profile)
     }
 
@@ -254,7 +268,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Growth { ranks, total, .. }
+            Request::Training { ranks, total, .. }
+            | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
             | Request::Revise { ranks, total, .. }
@@ -281,6 +296,17 @@ impl Progression {
                 total
             }
         };
+        if let Request::Training {
+            ranks, training, ..
+        } = &query
+        {
+            return self.training.as_ref()?.lookup(
+                ranks,
+                training,
+                &self.growth.as_ref()?.modifiers,
+                self.levels.get(total.checked_sub(1)?)?.bonus,
+            );
+        }
         if let Request::Growth { ranks, growth, .. } = &query {
             return self.growth.as_ref()?.lookup(ranks, growth);
         }
