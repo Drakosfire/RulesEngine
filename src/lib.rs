@@ -298,3 +298,6 @@ pub mod damage;
 
 #[cfg(feature = "controls")]
 pub mod action_factory;
+
+#[cfg(feature = "controls")]
+pub mod consequences;

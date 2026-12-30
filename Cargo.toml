@@ -79,3 +79,8 @@ required-features = ["controls"]
 name = "composition-probe"
 path = "src/bin/composition_probe.rs"
 required-features = ["controls"]
+
+[[bin]]
+name = "consequence-probe"
+path = "src/bin/consequence_probe.rs"
+required-features = ["controls"]
