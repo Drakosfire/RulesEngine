@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "acquisition.rs"]
+mod acquisition;
 #[path = "advances.rs"]
 pub mod advances;
 #[path = "allowances.rs"]
@@ -143,6 +145,11 @@ pub struct Progression {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Path {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        path: acquisition::Path,
+    },
     Limits {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -309,7 +316,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Limits { ranks, total, .. }
+            Request::Path { ranks, total, .. }
+            | Request::Limits { ranks, total, .. }
             | Request::Training { ranks, total, .. }
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
@@ -338,6 +346,9 @@ impl Progression {
                 total
             }
         };
+        if let Request::Path { ranks, path, .. } = &query {
+            return self.acquisition(ranks, total, path);
+        }
         if let Request::Limits { allowances, .. } = &query {
             if !allowances {
                 return None;
@@ -521,6 +532,55 @@ mod tests {
             "beta":{"mode":"all","fields":["ash","yew"]}
         }});
         program
+    }
+
+    #[test]
+    fn check_first_entry_before_acquisition_and_skip_returns() {
+        let p = Progression::parse(extended()).unwrap();
+        let mut q = json!({"ranks":[["beta",1],["alpha",2]],"total":3,
+            "path":{"order":["alpha","beta","alpha"],"observations":[[2,{"oak":-2,"ash":-1,"yew":0}]]}});
+        let answer = p.lookup(q.clone()).unwrap();
+        assert_eq!(
+            answer["steps"],
+            json!([[1, "alpha", 1, 1], [2, "beta", 1, 4], [3, "alpha", 2, 6]])
+        );
+        assert_eq!(answer["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["entries"][0]["met"], true);
+        assert_eq!(answer["entries"][0]["level"], 2);
+        assert_eq!(answer["minimum"], -2);
+        assert_eq!(answer["entries"][0]["checks"]["beta"]["mode"], "all");
+        q["path"]["observations"] = json!([]);
+        assert_eq!(
+            p.lookup(q.clone()).unwrap()["entries"][0]["met"],
+            Value::Null
+        );
+        q["path"]["observations"] = json!([[2,{"oak":-3,"elm":-3}]]);
+        assert_eq!(p.lookup(q.clone()).unwrap()["entries"][0]["met"], false);
+        assert!(Progression::parse(example())
+            .unwrap()
+            .lookup(q.clone())
+            .is_none());
+        for bad in [
+            json!([]),
+            json!(["alpha", "alpha", "alpha"]),
+            json!(["alpha", "beta", "beta"]),
+            json!(["alpha", "unknown", "alpha"]),
+        ] {
+            let mut bad_q = q.clone();
+            bad_q["path"]["order"] = bad;
+            assert!(p.lookup(bad_q).is_none());
+        }
+        for bad in [
+            json!([[1,{"oak":2}]]),
+            json!([[3,{"oak":2}]]),
+            json!([[2, {}]]),
+            json!([[2,{"alien":4}]]),
+            json!([[2,{"oak":1}],[2,{"oak":1}]]),
+            json!([[2,{"oak":true}]]),
+        ] {
+            q["path"]["observations"] = bad;
+            assert!(p.lookup(q.clone()).is_none());
+        }
     }
 
     #[test]
