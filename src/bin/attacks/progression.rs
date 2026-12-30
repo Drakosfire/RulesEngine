@@ -9,6 +9,7 @@ mod capacity;
 #[path = "selection.rs"]
 mod selection;
 
+const CHANGE_PIN: &str = "09a667bc28dc0e5716e0e1ffe775b3d13e46bfdfabe1ed1e054e6c9a328cd166";
 const SELECTION_PIN: &str = "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14";
 
 const POOL_PIN: &str = "efaee9509ebf20fdbf184ae1bc49242fdff9297f12c2b53456f63783245a1766";
@@ -118,6 +119,16 @@ pub struct Progression {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Revise {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        proposal: selection::Proposal,
+    },
+    Windows {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        windows: bool,
+    },
     Choices {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -145,7 +156,12 @@ enum Request {
 impl Progression {
     pub fn admit(raw: &str) -> Option<Self> {
         let hash = format!("{:x}", Sha256::digest(raw.as_bytes()));
-        if hash != PIN && hash != ENTRY_PIN && hash != POOL_PIN && hash != SELECTION_PIN {
+        if hash != PIN
+            && hash != ENTRY_PIN
+            && hash != POOL_PIN
+            && hash != SELECTION_PIN
+            && hash != CHANGE_PIN
+        {
             return None;
         }
         let mut program: Value = serde_json::from_str(raw).ok()?;
@@ -207,7 +223,9 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Choices { ranks, total, .. }
+            Request::Revise { ranks, total, .. }
+            | Request::Windows { ranks, total, .. }
+            | Request::Choices { ranks, total, .. }
             | Request::Pools { ranks, total, .. }
             | Request::Ranks { ranks, total }
             | Request::Entry { ranks, total, .. } => {
@@ -229,6 +247,23 @@ impl Progression {
                 total
             }
         };
+        if let Request::Revise {
+            ranks, proposal, ..
+        } = &query
+        {
+            return self.selection.as_ref()?.revise(
+                proposal,
+                ranks,
+                &self.tracks,
+                self.pools.as_ref()?,
+            );
+        }
+        if let Request::Windows { windows, .. } = &query {
+            if !windows {
+                return None;
+            }
+            return self.selection.as_ref()?.windows(&local);
+        }
         if let Request::Choices { selection, .. } = &query {
             if !selection {
                 return None;
@@ -380,6 +415,52 @@ mod tests {
             *program.pointer_mut(path).unwrap() = bad;
             assert!(Progression::parse(program).is_none());
         }
+    }
+
+    #[test]
+    fn proposal_checks_distinct_observed_sets_at_each_local_rank() {
+        let mut p = capacity();
+        p["selection"] = json!({"labels":{"x":"Rope","y":"Wire","z":"Drum","t":"Sand"},
+        "changes":{"alpha":{"event":"refresh","limit":"all"},"beta":{"event":"advance","limit":"one"},"other":{"event":"advance","limit":"one"}},
+        "sources":{
+         "alpha":{"prepared":"p","requires_collection":true,"options":{"x":1,"y":1},"holds":{"t":"missing_row"}},
+         "beta":{"prepared":"q","requires_collection":false,"options":{"x":1,"y":1,"t":1},"holds":{}},
+         "other":{"prepared":"u","cantrips":"v","requires_collection":false,"options":{"y":2,"z":0},"holds":{}}
+        }});
+        let model = Progression::parse(p.clone()).unwrap();
+        let mut q = json!({"ranks":[["alpha",2],["beta",1]],"total":3,
+          "proposal":{"source":"alpha","moment":"refresh",
+            "before":{"selected":["x"],"collection":["x"]},
+            "after":{"selected":["y"],"collection":["y"]}}});
+        let run = |v: &Value| model.lookup(v.clone());
+        assert_eq!(
+            run(&q).unwrap(),
+            json!({"within_limit":true,"allowance":1,"growth":0,"removed":1})
+        );
+        q["proposal"]["moment"] = json!("advance");
+        assert_eq!(run(&q).unwrap()["within_limit"], false);
+        for after in [
+            json!({"selected":["y"]}),
+            json!({"selected":["y"],"collection":["x"]}),
+            json!({"selected":["x"],"collection":["x","x"]}),
+            json!({"selected":["t"],"collection":["t"]}),
+            json!({"selected":["x","x"],"collection":["x"]}),
+        ] {
+            q["proposal"]["after"] = after;
+            assert!(run(&q).is_none());
+        }
+        let advance = json!({"ranks":[["beta",2]],"total":2,"proposal":{
+           "source":"beta","moment":"advance","before":{"selected":["x"]},
+           "after":{"selected":["x","t","y"]}}});
+        assert_eq!(
+            run(&advance).unwrap(),
+            json!({"within_limit":true,"allowance":1,"growth":2,"removed":0})
+        );
+        p["selection"]["changes"]
+            .as_object_mut()
+            .unwrap()
+            .remove("beta");
+        assert!(Progression::parse(p).is_none());
     }
 
     #[test]

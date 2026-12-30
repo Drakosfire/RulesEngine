@@ -1,6 +1,10 @@
 //! Source-local choice domains. No acquired choices, balances or execution authority.
 use super::{capacity::Pools, json, BTreeMap, BTreeSet, Deserialize, Track, Value};
 
+#[path = "revisions.rs"]
+mod revisions;
+pub(super) use revisions::Proposal;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
@@ -14,6 +18,7 @@ struct Source {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Selection {
+    changes: Option<BTreeMap<String, revisions::Rule>>,
     labels: BTreeMap<String, String>,
     sources: BTreeMap<String, Source>,
 }
@@ -25,7 +30,11 @@ fn count(row: &Row, field: &str) -> Option<u32> {
 
 impl Selection {
     pub(super) fn validate(&self, tracks: &BTreeMap<String, Track>, pools: &Pools) -> Option<()> {
-        if self.sources.is_empty()
+        if self
+            .changes
+            .as_ref()
+            .is_some_and(|x| !x.keys().eq(self.sources.keys()))
+            || self.sources.is_empty()
             || self.labels.is_empty()
             || self
                 .labels
