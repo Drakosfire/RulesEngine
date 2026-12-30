@@ -6,6 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "capacity.rs"]
 mod capacity;
+#[path = "selection.rs"]
+mod selection;
+
+const SELECTION_PIN: &str = "fcc1bd36809a1579315d2f8f79c694d5cf92215027607f676ec0ce109725bc14";
 
 const POOL_PIN: &str = "efaee9509ebf20fdbf184ae1bc49242fdff9297f12c2b53456f63783245a1766";
 const PIN: &str = "31703a00ee6a583bc355907eaaf820756daa630f70428d9722ad49fffd069ef5";
@@ -108,11 +112,17 @@ pub struct Progression {
     tracks: BTreeMap<String, Track>,
     entry: Option<Entry>,
     pools: Option<capacity::Pools>,
+    selection: Option<selection::Selection>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Request {
+    Choices {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        selection: bool,
+    },
     Pools {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -135,7 +145,7 @@ enum Request {
 impl Progression {
     pub fn admit(raw: &str) -> Option<Self> {
         let hash = format!("{:x}", Sha256::digest(raw.as_bytes()));
-        if hash != PIN && hash != ENTRY_PIN && hash != POOL_PIN {
+        if hash != PIN && hash != ENTRY_PIN && hash != POOL_PIN && hash != SELECTION_PIN {
             return None;
         }
         let mut program: Value = serde_json::from_str(raw).ok()?;
@@ -179,6 +189,9 @@ impl Progression {
         if let Some(pools) = &profile.pools {
             pools.validate(&profile.tracks, profile.levels.len())?;
         }
+        if let Some(choices) = &profile.selection {
+            choices.validate(&profile.tracks, profile.pools.as_ref()?)?;
+        }
         Some(profile)
     }
 
@@ -194,7 +207,8 @@ impl Progression {
             Request::Points { points } => {
                 self.levels.partition_point(|row| row.threshold <= *points)
             }
-            Request::Pools { ranks, total, .. }
+            Request::Choices { ranks, total, .. }
+            | Request::Pools { ranks, total, .. }
             | Request::Ranks { ranks, total }
             | Request::Entry { ranks, total, .. } => {
                 let total = *total;
@@ -215,6 +229,15 @@ impl Progression {
                 total
             }
         };
+        if let Request::Choices { selection, .. } = &query {
+            if !selection {
+                return None;
+            }
+            return self
+                .selection
+                .as_ref()?
+                .lookup(self.pools.as_ref()?, &local);
+        }
         if let Request::Pools { ranks, pools, .. } = &query {
             if !pools {
                 return None;
@@ -356,6 +379,43 @@ mod tests {
             let mut program = extended();
             *program.pointer_mut(path).unwrap() = bad;
             assert!(Progression::parse(program).is_none());
+        }
+    }
+
+    #[test]
+    fn source_choices_do_not_combine() {
+        let mut p = capacity();
+        p["selection"] = json!({"labels":{"x":"Rope","y":"Wire","z":"Drum","t":"Sand"},
+        "sources":{
+         "alpha":{"prepared":"p","requires_collection":true,"options":{"x":1,"y":2},"holds":{"t":"missing_row"}},
+         "beta":{"prepared":"q","requires_collection":false,"options":{"x":1},"holds":{}},
+         "other":{"prepared":"u","cantrips":"v","requires_collection":false,"options":{"y":2,"z":0},"holds":{}}
+        }});
+        let profile = Progression::parse(p.clone()).unwrap();
+        let query =
+            json!({"ranks":[["alpha",1],["beta",1],["other",1]],"total":3,"selection":true});
+        let output = profile.lookup(query.clone()).unwrap();
+        let s = &output["sources"];
+        assert_eq!(s["alpha"]["options"]["x"][2], "collection");
+        assert_eq!(s["alpha"]["options"]["t"][2], "missing_row");
+        assert_eq!(s["alpha"]["options"]["y"][2], "higher");
+        assert_eq!(s["beta"]["options"]["x"][2], "ordinary");
+        assert_eq!(s["other"]["options"]["z"][2], "cantrip");
+        assert_eq!(s["other"]["options"]["y"][2], "higher");
+        assert!(Progression::parse(capacity())
+            .unwrap()
+            .lookup(query)
+            .is_none());
+        for (field, value) in [
+            ("holds", json!({"x":"missing_row"})),
+            ("holds", json!({"t":"invented"})),
+            ("prepared", json!("bad")),
+            ("options", json!({"x":0})),
+            ("options", json!({"alien":1})),
+        ] {
+            let mut bad = p.clone();
+            bad["selection"]["sources"]["alpha"][field] = value;
+            assert!(Progression::parse(bad).is_none());
         }
     }
 

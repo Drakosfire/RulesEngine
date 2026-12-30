@@ -82,6 +82,33 @@ impl Pools {
         Some(())
     }
 
+    pub(super) fn covers<'a>(&self, keys: impl Iterator<Item = &'a String>) -> bool {
+        keys.collect::<BTreeSet<_>>()
+            == self.sources.keys().chain(self.independent.keys()).collect()
+    }
+
+    pub(super) fn local_ceiling(&self, key: &str, row: &Row) -> Option<u32> {
+        if let Some(lane) = self.independent.get(key) {
+            return read(row, &lane.tier);
+        }
+        let mut highest = 0;
+        for (index, field) in self.sources.get(key)?.fields.iter().enumerate() {
+            if row.get(field)?.is_some() {
+                // One ceiling cannot describe a discontinuous schedule.
+                if index != highest {
+                    return None;
+                }
+                read(row, field)?;
+                highest += 1;
+            }
+        }
+        if highest == 0 {
+            None
+        } else {
+            u32::try_from(highest).ok()
+        }
+    }
+
     pub(super) fn lookup(
         &self,
         ranks: &[(String, usize)],
