@@ -89,7 +89,7 @@ impl Limits {
 
     fn capacity(&self, q: &Observation, earned: &Value) -> Option<Value> {
         let mut ids = BTreeSet::new();
-        let mut copies = 0;
+        let mut counts = BTreeMap::new();
         let mut present = false;
         for item in &q.active {
             if !valid(&item.instance)
@@ -98,9 +98,7 @@ impl Limits {
             {
                 return None;
             }
-            if item.source == q.source {
-                copies += 1;
-            }
+            *counts.entry(&item.source).or_insert(0usize) += 1;
             if item.instance == q.instance {
                 if item.source != q.source {
                     return None;
@@ -140,6 +138,10 @@ impl Limits {
             }
         }
         let occupied = ids.len();
+        let copies = counts.get(&q.source).copied().unwrap_or_default();
+        // A conflict elsewhere cannot establish free capacity. Preserve positive
+        // identity for mandatory exits, and any independently proven limit.
+        let conflict = counts.values().any(|&n| n > self.per_definition);
         let decision = if present {
             "already_active"
         } else if copies >= self.per_definition {
@@ -148,7 +150,7 @@ impl Limits {
             >= limit.unwrap_or(self.overrides.first().map_or(self.total, |v| v.total))
         {
             "total_limit"
-        } else if !q.complete || limit.is_none() {
+        } else if !q.complete || limit.is_none() || conflict {
             "unknown"
         } else {
             "available"
@@ -222,6 +224,29 @@ mod tests {
         q.active[1].instance = "old".into();
         assert!(model.capacity(&q, &earned).is_none());
     }
+    #[test]
+    fn existing_conflicts_hold_only_new_admissions() {
+        let (model, mut q, earned) = fixture();
+        let decision = |q: &Observation| model.capacity(q, &earned).unwrap()["decision"].clone();
+        q.active[0].source = "sloop".into();
+        assert_eq!(decision(&q), "available"); // two sloops allowed
+        q.active.push(Instance {
+            source: "sloop".into(),
+            instance: "third".into(),
+        });
+        assert_eq!(decision(&q), "unknown");
+        q.active.reverse();
+        assert_eq!(decision(&q), "unknown");
+        q.source = "sloop".into();
+        assert_eq!(decision(&q), "copy_limit");
+        q.instance = "old".into();
+        assert_eq!(decision(&q), "already_active");
+        q.instance = "new".into();
+        q.source = "boat".into();
+        q.ranks[0].1 = 3;
+        assert_eq!(decision(&q), "total_limit");
+    }
+
     #[test]
     fn incomplete_occupancy_and_unearned_exceptions() {
         let (model, mut q, mut earned) = fixture();
