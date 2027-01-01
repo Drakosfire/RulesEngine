@@ -29,12 +29,31 @@ pub(super) fn applies<'a>(rule: &'a Value, target: &Value) -> Result<Option<&'a 
     let g = terms(rule)?;
     let when = &rule["when"];
     let fact = &target["properties"][key(&when["property"])?];
-    check(list(&when["domain"])?.contains(fact))?;
+    let domain = list(&when["domain"])?;
+    let accepted = list(&when["accept"])?;
     let immune = flag(&target["immunities"][key(&g["label"])?])?;
-    Ok((!immune && list(&when["accept"])?.contains(fact)).then_some(g))
+    // All printed alternatives must lead to the same consequence. An
+    // unresolved choice must never be silently replaced with its first value.
+    let values = fact
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(fact));
+    check(!values.is_empty() && values.len() <= domain.len())?;
+    let applies = !immune && accepted.contains(&values[0]);
+    for (index, v) in values.iter().enumerate() {
+        check(
+            domain.contains(v)
+                && !values[..index].contains(v)
+                && applies == (!immune && accepted.contains(v)),
+        )?;
+    }
+    Ok(applies.then_some(g))
 }
 
-pub(super) fn posture<'a>(actor: &Value, programs: &'a Value) -> Result<Option<&'a Value>> {
+pub(in crate::lifecycle::subscriptions::life::composition) fn posture<'a>(
+    actor: &Value,
+    programs: &'a Value,
+) -> Result<Option<&'a Value>> {
     let Some(source) = actor.get("posture") else {
         return Ok(None);
     };
@@ -56,6 +75,23 @@ mod tests {
         assert_eq!(applies(&rule, &actor).unwrap(), Some(&rule["grant"]));
         actor["properties"]["stability"] = json!("high");
         assert!(applies(&rule, &actor).unwrap().is_none());
+        let mut broader = rule.clone();
+        broader["when"]["domain"] = json!(["low", "mid", "high"]);
+        broader["when"]["accept"] = json!(["low", "mid"]);
+        for values in [json!(["low", "mid"]), json!(["mid", "low"])] {
+            actor["properties"]["stability"] = values;
+            assert!(applies(&broader, &actor).unwrap().is_some());
+        }
+        for values in [
+            json!([]),
+            json!(["mid", "high"]),
+            json!(["mid", "mid"]),
+            json!(["other"]),
+        ] {
+            actor["properties"]["stability"] = values;
+            assert!(applies(&broader, &actor).is_err());
+        }
+        actor["properties"]["stability"] = json!("low");
         actor["immunities"] = json!({});
         assert!(applies(&rule, &actor).is_err());
         actor["posture"] = json!("unbound");

@@ -68,6 +68,13 @@ impl Roster {
         })
     }
 
+    pub(super) fn posture(&self, source: &Value) -> Result<&Value> {
+        check(
+            source["release"] == self.release && source.as_object().is_some_and(|v| v.len() == 2),
+        )?;
+        linked::interaction::offer::posture(source, &self.programs)?.ok_or(InvalidRequest)
+    }
+
     pub fn resolve(&self, life: &Life, policy: &Policy, request: &Value) -> Result<Value> {
         check(
             request.as_object().is_some_and(|m| m.len() == 2)

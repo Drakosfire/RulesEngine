@@ -3,6 +3,7 @@ mod components;
 mod consequence;
 use super::*;
 use crate::action_factory::Session;
+pub(in crate::lifecycle::subscriptions::life::composition) use consequence::posture;
 
 pub(super) fn exact(v: &Value, names: &[&str]) -> Result<()> {
     let obj = v.as_object().ok_or(InvalidRequest)?;
