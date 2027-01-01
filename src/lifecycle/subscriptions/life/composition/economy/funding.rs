@@ -44,6 +44,21 @@ struct Request {
     clear: Option<bool>,
 }
 
+/// Apply an admitted recovery amount. Only a complete refill can
+/// establish a balance without a previous observation.
+pub fn recovered_balance(capacity: u32, left: Option<u32>, amount: &Value) -> Option<u32> {
+    if capacity == 0 || left.is_some_and(|n| n > capacity) {
+        return None;
+    }
+    if amount == "full" {
+        return Some(capacity);
+    }
+    let count = u32::try_from(amount.as_u64()?).ok()?;
+    (1..=capacity)
+        .contains(&count)
+        .then_some(left?.saturating_add(count).min(capacity))
+}
+
 impl Funding {
     pub fn install(raw: &str) -> Result<Self> {
         let v: Value = serde_json::from_str(raw).map_err(|_| InvalidArtifact)?;
@@ -149,13 +164,7 @@ impl Funding {
             let a = self.accounts.get(id).ok_or(InvalidRequest)?;
             check(owned.contains(id) && left.is_none_or(|n| n <= a.capacity))?;
             if let Some(amount) = q.occurrence.as_ref().and_then(|ev| a.recover.get(ev)) {
-                let next = if amount == "full" {
-                    a.capacity
-                } else {
-                    left.ok_or(InvalidRequest)?
-                        .saturating_add(num(amount)?)
-                        .min(a.capacity)
-                };
+                let next = recovered_balance(a.capacity, *left, amount).ok_or(InvalidRequest)?;
                 changes.insert(id.clone(), next);
             }
         }
@@ -199,6 +208,17 @@ impl Funding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recover_only_admitted_units() {
+        assert_eq!(recovered_balance(4, None, &json!("full")), Some(4));
+        assert_eq!(recovered_balance(4, None, &json!(2)), None);
+        assert_eq!(recovered_balance(4, Some(3), &json!(2)), Some(4));
+        assert_eq!(recovered_balance(4, Some(5), &json!("full")), None);
+        for invalid in [json!(0), json!(5), json!(-1), json!(true), json!("2")] {
+            assert_eq!(recovered_balance(4, Some(0), &invalid), None);
+        }
+    }
 
     #[test]
     fn distinct_authorities_same_owner_and_occurrence() {

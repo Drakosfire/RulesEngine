@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "accounts.rs"]
+mod accounts;
 #[path = "acquisition.rs"]
 mod acquisition;
 #[path = "advances.rs"]
@@ -158,6 +160,8 @@ pub struct Progression {
     contributions: Option<option_contributions::Terms>,
     #[serde(skip)]
     offsets: Option<offsets::Terms>,
+    #[serde(skip)]
+    accounts: Option<accounts::Accounts>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -202,6 +206,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    Accounts {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        accounts: accounts::Observation,
     },
     Membership {
         ranks: Vec<(String, usize)>,
@@ -424,6 +433,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Accounts { ranks, total, .. }
             | Request::Membership { ranks, total, .. }
             | Request::Offsets { ranks, total, .. }
             | Request::Contributions { ranks, total, .. }
@@ -498,6 +508,13 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Accounts {
+            ranks, accounts, ..
+        } = &query
+        {
+            let capacities = self.pools.as_ref()?.lookup(ranks, &local)?;
+            return self.accounts.as_ref()?.project(capacities, accounts);
         }
         if let Request::Membership {
             ranks, membership, ..
@@ -1089,6 +1106,42 @@ mod tests {
         assert_eq!(second["basis"], "ordinary");
         q["ranks"] = json!([["beta", 1], ["alpha", 2]]);
         assert_eq!(model.lookup(q).unwrap(), second);
+    }
+
+    #[test]
+    fn separate_accounts_recover_through_their_own_clock() {
+        let mut model = Progression::parse(capacity()).unwrap();
+        let request = json!({"ranks":[["alpha",1],["beta",1],["other",1]],"total":3,
+            "accounts":{"occurrence":"dock"}});
+        assert!(model.lookup(request.clone()).is_none());
+        let terms = json!({"progression":"local","independent":{
+            "other":{"resource":"power","recover":{"dock":"full"}}}});
+        for wrong in [
+            json!({"progression":"local","independent":{}}),
+            json!({"progression":"local","independent":{
+                "alpha":{"resource":"power","recover":{"dock":"full"}}}}),
+            json!({"progression":"local","independent":{
+                "other":{"resource":"power","recover":{"dock":1}}}}),
+        ] {
+            assert!(model
+                .install_accounts(serde_json::from_value(wrong).unwrap(), "local")
+                .is_none());
+        }
+        let read = || serde_json::from_value(terms.clone()).unwrap();
+        assert!(model.install_accounts(read(), "foreign").is_none());
+        model.install_accounts(read(), "local").unwrap();
+        assert_eq!(
+            model.lookup(request.clone()).unwrap(),
+            json!({"other":{
+            "tier":1,"capacity":2,"resource":"power","recover":{"dock":"full"},"restored":2}})
+        );
+        let mut input = json!({"ranks":[["other",2]],"total":2,"accounts":{"occurrence":"rest"}});
+        let active = model.lookup(input.clone()).unwrap();
+        assert_eq!(active["other"]["tier"], 2);
+        assert_eq!(active["other"]["capacity"], 1);
+        assert!(active["other"]["restored"].is_null());
+        input["accounts"]["capacity"] = json!(9);
+        assert!(model.lookup(input).is_none());
     }
 
     #[test]
