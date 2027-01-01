@@ -84,6 +84,7 @@ impl Permissions {
         if manifest != "11588529ca2c037db5d64da8b8a92f0da01ad51856d42bbfb3e5a5d1a81b8f63"
             && manifest != "5f5f8517f3a99541a3e0bb1773ab76b4ffecb2a1fafb4f97928a92044b7b2c0f"
             && manifest != "4efd8eeb424bbf79243857e524df1ba94cc0ab567c2f25c9291a1f78c0c46cee"
+            && manifest != "59bafe3deaa0bedebd81be12ae04270de3dca8118beb7fc0e6fb9cfa0eb66670"
         {
             return None;
         }
