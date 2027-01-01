@@ -139,9 +139,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .join("starting_skills.json")
             .try_exists()?
         {
+            let raw_skills = read("starting_skills")?;
+            if PathBuf::from(&args[1])
+                .join("option_contributions.json")
+                .try_exists()?
+            {
+                progression
+                    .as_mut()
+                    .ok_or("progression missing")?
+                    .attach_contributions(
+                        &read("option_contributions")?,
+                        rank_digest.as_deref().ok_or("progression missing")?,
+                        &format!("{:x}", Sha256::digest(raw_skills.as_bytes())),
+                    )
+                    .ok_or("option contributions bundle mismatch")?;
+            }
             Some(
                 progression::skills::Profile::admit(
-                    &read("starting_skills")?,
+                    &raw_skills,
                     progression.as_ref().ok_or("progression missing")?,
                     rank_digest.as_deref().ok_or("progression missing")?,
                     assignment.as_ref().ok_or("assignment missing")?,
@@ -151,6 +166,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        if skills.is_none()
+            && PathBuf::from(&args[1])
+                .join("option_contributions.json")
+                .try_exists()?
+        {
+            return Err("skills missing".into());
+        }
         let mut grants = if PathBuf::from(&args[1])
             .join("training_grants.json")
             .try_exists()?
