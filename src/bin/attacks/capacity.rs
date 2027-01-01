@@ -32,6 +32,10 @@ fn read(row: &Row, field: &str) -> Option<u32> {
 }
 
 impl Pools {
+    pub(super) fn independent_owners(&self) -> impl Iterator<Item = &String> {
+        self.independent.keys()
+    }
+
     pub(super) fn validate(&self, tracks: &BTreeMap<String, Track>, depth: usize) -> Option<()> {
         let width = self.schedule.first()?.len();
         if self.minimum != 2
