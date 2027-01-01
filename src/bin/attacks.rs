@@ -31,6 +31,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        let recipients = if PathBuf::from(&args[1])
+            .join("recipient_requirements.json")
+            .try_exists()?
+        {
+            Some(
+                applicability::recipients::Requirements::admit(&read("recipient_requirements")?)
+                    .ok_or("recipient bundle mismatch")?,
+            )
+        } else {
+            None
+        };
         let mut rank_digest = None;
         let mut progression = if PathBuf::from(&args[1])
             .join("progression.json")
@@ -440,6 +451,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("recipient_requirements").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return recipients.as_ref()?.evaluate(v["recipient_requirements"].take());
+                    }
                     if v.get("score_history").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
