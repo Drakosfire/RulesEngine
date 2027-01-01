@@ -35,6 +35,12 @@ impl Roster {
             for (id, m) in actions {
                 let p = &programs[id];
                 let offer = &p["ports"]["offer"];
+                let profile = if let Some(seq) = offer.get("sequence") {
+                    check(actions.contains_key(key(&seq["child"])?) && offer["cost"].is_object())?;
+                    linked::interaction::offer::sequence::child(offer, &programs)?
+                } else {
+                    offer
+                };
                 key(&m["title"])?;
                 key(&m["at"])?;
                 check(
@@ -44,7 +50,7 @@ impl Roster {
                         && p.get("steps").is_none()
                         && p["held"] == json!([])
                         && p["ports"].as_object().is_some_and(|ports| ports.len() == 1)
-                        && key(&offer["profile"]["owner"])? == actor
+                        && key(&profile["profile"]["owner"])? == actor
                         && hash(p) == m["sha256"],
                 )?;
             }
@@ -103,5 +109,39 @@ mod tests {
         held["actors"]["example"]["actions"]["origin"]["sha256"] =
             json!(hash(&held["programs"]["origin"]));
         assert!(!admit(&held));
+    }
+
+    #[test]
+    fn repeated_action_requires_its_own_installed_child() {
+        let cost = json!({"pool":"action","amount":1});
+        let child = json!({"schema":"h4.action/1","held":[],"ports":{"offer":{"profile":{"owner":"a"},"cost":cost}}});
+        let sequence = json!({"child":"one","owner":"a","count":2,"sha256":hash(&child)});
+        let parent = json!({"schema":"h4.action/1","held":[],"ports":{"offer":{"sequence":sequence,"cost":cost}}});
+        let data = json!({"schema":"owned-attacks/1","source":hash(&json!(0)),"graph":hash(&json!(1)),
+         "actors":{"a":{"ac":12,"hp":14,"title":"A","at":"one","actions":{"one":{"title":"a","at":"two","sha256":hash(&child)},"many":{"title":"b","at":"three","sha256":hash(&parent)}}}},
+         "programs":{"one":child,"many":parent}});
+        assert!(admit(&data));
+        for (field, value) in [
+            ("owner", json!("b")),
+            ("count", json!(1)),
+            ("child", json!("missing")),
+            ("sha256", json!(hash(&parent))),
+        ] {
+            let mut bad = data.clone();
+            bad["programs"]["many"]["ports"]["offer"]["sequence"][field] = value;
+            bad["actors"]["a"]["actions"]["many"]["sha256"] = json!(hash(&bad["programs"]["many"]));
+            assert!(!admit(&bad));
+        }
+        let mut moved = data.clone();
+        moved["actors"]["b"] = data["actors"]["a"].clone();
+        moved["actors"]["a"]["actions"]
+            .as_object_mut()
+            .unwrap()
+            .remove("many");
+        moved["actors"]["b"]["actions"]
+            .as_object_mut()
+            .unwrap()
+            .remove("one");
+        assert!(!admit(&moved));
     }
 }
