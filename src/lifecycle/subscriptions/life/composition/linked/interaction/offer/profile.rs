@@ -3,7 +3,7 @@ mod components;
 use super::*;
 use crate::action_factory::Session;
 
-fn exact(v: &Value, names: &[&str]) -> Result<()> {
+pub(super) fn exact(v: &Value, names: &[&str]) -> Result<()> {
     let obj = v.as_object().ok_or(InvalidRequest)?;
     check(obj.len() == names.len() && names.iter().all(|name| obj.contains_key(*name)))
 }
@@ -62,6 +62,28 @@ fn basis(
 }
 
 pub(super) fn execute(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> Result<Value> {
+    let outcome = roll(frame, pin, t, q)?;
+    if outcome["status"] == "ask" {
+        return Ok(outcome);
+    }
+    let cost = &t["cost"];
+    let after = pay(q, cost)?;
+    Ok(json!({"status":"settled","strike":outcome["strike"],"ledger":after,"debit":cost}))
+}
+
+pub(super) fn pay(q: &Value, cost: &Value) -> Result<Value> {
+    let who = key(&q["owner"])?;
+    let account = key(&cost["pool"])?;
+    let amount = num(&cost["amount"])?;
+    let ledger = &q["ledger"];
+    let left = num(&ledger["pools"][who][account])?;
+    check(amount > 0 && left >= amount)?;
+    let mut after = window::close(q, ledger.clone(), false)?;
+    after["pools"][who][account] = json!(left - amount);
+    Ok(after)
+}
+
+pub(super) fn roll(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> Result<Value> {
     exact(t, &["profile", "natural", "cost", "multiplier"])?;
     let p = &t["profile"];
     exact(
@@ -166,9 +188,7 @@ pub(super) fn execute(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) 
         }
     }
     check(session.answers.next().is_none())?;
-    let mut after = window::close(q, ledger.clone(), false)?;
-    after["pools"][who][account] = json!(left - amount);
-    Ok(json!({"status":"settled","strike":out,"ledger":after,"debit":cost}))
+    Ok(json!({"status":"rolled","strike":out}))
 }
 
 #[cfg(test)]
