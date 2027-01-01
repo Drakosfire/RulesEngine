@@ -197,9 +197,28 @@ pub(super) fn apply(
         0
     };
     let modifier: i32 = unpack(&profile["modifier"])?;
+    settle(
+        frame,
+        &actors[target],
+        spec,
+        out,
+        (base, modifier, paid, optional),
+    )
+}
+
+pub(super) fn settle(
+    frame: (&Life, &Policy),
+    victim: &Value,
+    spec: &Value,
+    mut out: Value,
+    parts: (u32, i32, u32, u32),
+) -> Result<Value> {
+    let target = key(&out["target"])?;
+    let crit = flag(&out["critical"])?;
+    let (base, modifier, paid, optional) = parts;
     let total =
         (i64::from(base) + i64::from(modifier) + i64::from(paid) + i64::from(optional)).max(0);
-    let mut body = actors[target].clone();
+    let mut body = victim.clone();
     let applied = impact(
         frame.0,
         frame.1,

@@ -2,6 +2,7 @@
 use super::*;
 mod equipment;
 mod payment;
+mod profile;
 mod strike;
 mod window;
 
@@ -38,6 +39,9 @@ pub(in super::super::super) fn execute(
             && q.get("slot").is_none(),
     )?;
 
+    if t.get("profile").is_some() {
+        return profile::execute(frame, pin, t, q);
+    }
     let sources = window::observed(programs, q)?;
     if t["action"] == "Attack" {
         check(q["recipient"] == owner && q.get("response").is_none())?;
