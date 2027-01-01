@@ -14,6 +14,8 @@ pub mod advances;
 mod allowances;
 #[path = "elections.rs"]
 pub mod elections;
+#[path = "payments.rs"]
+mod payments;
 #[path = "scores.rs"]
 pub mod scores;
 #[path = "skills.rs"]
@@ -162,6 +164,8 @@ pub struct Progression {
     offsets: Option<offsets::Terms>,
     #[serde(skip)]
     accounts: Option<accounts::Accounts>,
+    #[serde(skip)]
+    payments: Option<payments::Payments>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -211,6 +215,12 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         accounts: accounts::Observation,
+    },
+    Payment {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        payment: selection::Observation,
+        tiers: Vec<u32>,
     },
     Membership {
         ranks: Vec<(String, usize)>,
@@ -434,6 +444,7 @@ impl Progression {
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
             | Request::Accounts { ranks, total, .. }
+            | Request::Payment { ranks, total, .. }
             | Request::Membership { ranks, total, .. }
             | Request::Offsets { ranks, total, .. }
             | Request::Contributions { ranks, total, .. }
@@ -518,6 +529,11 @@ impl Progression {
         }
         if let Request::Membership {
             ranks, membership, ..
+        }
+        | Request::Payment {
+            ranks,
+            payment: membership,
+            ..
         } = &query
         {
             let pools = self.pools.as_ref()?;
@@ -529,10 +545,14 @@ impl Progression {
                 &self.growth.as_ref()?.modifiers,
                 bonus,
             )?;
-            return self
+            let result = self
                 .selection
                 .as_ref()?
-                .membership(pools, &local, membership, &values, bonus, ranks);
+                .membership(pools, &local, membership, &values, bonus, ranks)?;
+            if let Request::Payment { tiers, .. } = &query {
+                return self.payments.as_ref()?.project(result, tiers);
+            }
+            return Some(result);
         }
         if let Request::Offsets { ranks, offsets, .. } = &query {
             return self.offsets.as_ref()?.observe(

@@ -3,7 +3,7 @@
 use super::{json, BTreeMap, BTreeSet, Deserialize, Digest, Progression, Sha256, Value};
 use rulesengine::lifecycle::subscriptions::life::composition::economy::funding;
 
-const PIN: &str = "88c327a5fb16dea87e4699f1bf57e874385bf8ddeedc6c0c3b7cacdb6a76cb83";
+pub(super) const PIN: &str = "88c327a5fb16dea87e4699f1bf57e874385bf8ddeedc6c0c3b7cacdb6a76cb83";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
