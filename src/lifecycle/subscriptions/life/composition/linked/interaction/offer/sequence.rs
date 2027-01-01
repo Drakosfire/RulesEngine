@@ -89,7 +89,7 @@ pub(super) fn execute(
         for k in ["target", "observed", "answers"] {
             one[k] = item[k].clone();
         }
-        let outcome = profile::roll(frame, &context, offer, &one)?;
+        let outcome = profile::roll(frame, &context, offer, &one, choice, programs)?;
         if outcome["status"] == "ask" {
             check(index + 1 == uses.len() && !finish)?;
             return Ok(outcome);
