@@ -96,6 +96,20 @@ impl Standard {
         })
     }
 
+    /// Only installed grants may introduce an additional movement cost.
+    pub fn with_posture(&self, input: &mut Value, roster: &roster::Roster) -> Result<()> {
+        let kind = key(&input["form"])?;
+        let grant = roster.posture(&input["facts"]["posture_source"])?;
+        let terms = &self.menu.forms.get("posture").ok_or(InvalidArtifact)?.terms;
+        let extra = movement::crawl(kind, terms, &input["facts"], grant)?;
+        let facts = input["facts"].as_object_mut().ok_or(InvalidRequest)?;
+        facts.remove("posture_source");
+        if let Some(cost) = extra {
+            facts.insert("surcharge".into(), json!(cost));
+        }
+        Ok(())
+    }
+
     pub fn evaluate(
         &self,
         life: &Life,
@@ -134,7 +148,7 @@ impl Standard {
             // includes the original resource and any independent modifier.
             op = Some(g);
         }
-        check(q.facts.is_object())?;
+        check(q.facts.is_object() && q.facts.get("posture_source").is_none())?;
         let kind = q.form.as_str();
         let t = &f.terms;
         let a = &q.facts;

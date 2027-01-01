@@ -642,6 +642,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .ok();
                     }
                     if let Some(input) = v.get_mut("standard") {
+                        if input["facts"].get("posture_source").is_some() {
+                            standard
+                                .as_ref()?
+                                .with_posture(input, roster.as_ref()?)
+                                .ok()?;
+                        }
                         return standard
                             .as_ref()?
                             .evaluate(&life, &policy, input.take())

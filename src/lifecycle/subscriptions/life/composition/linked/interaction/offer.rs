@@ -3,6 +3,7 @@ use super::*;
 mod equipment;
 mod payment;
 mod profile;
+pub(in super::super::super) use profile::posture;
 pub(in super::super::super) mod sequence;
 mod strike;
 mod window;
