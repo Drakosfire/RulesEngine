@@ -46,3 +46,20 @@ condition, actor name or spell name selects a Rust branch.
 The initial pin admits one damage program. The second control tests
 exception selection on an existing maintained action. It does not
 implement the full rules for casting, moving or ending that spell.
+
+### Recipient prerequisites
+
+The optional `recipient_requirements.json` program admits one reviewed
+set of routes. Send a single `recipient_requirements` request with an
+actor, a definition source and a list of observations. Each observation
+has a unique role, distinct values and a boolean completeness claim.
+Supply only trusted facts at the current snapshot. An absent role is
+unknown. An empty complete set establishes the absence of a witness.
+
+The existing selector tests each alternative. Return all matches in
+program order with the source evidence. If no witness applies, return
+unknown while any relevant role is incomplete, otherwise excluded.
+Keep an unrestricted prerequisite distinct from an unspecified header.
+Neither result proves possession, a bond or a benefit. The worker
+cannot change state. Missing bundles, malformed inputs and unknown
+sources do not fall back to a successful qualification.
