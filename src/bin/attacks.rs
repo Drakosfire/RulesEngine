@@ -43,6 +43,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         };
         if PathBuf::from(&args[1])
+            .join("ranked_offsets.json")
+            .try_exists()?
+        {
+            progression
+                .as_mut()
+                .ok_or("progression missing")?
+                .attach_offsets(
+                    &read("ranked_offsets")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                )
+                .ok_or("offset bundle mismatch")?;
+        }
+        if PathBuf::from(&args[1])
             .join("free_changes.json")
             .try_exists()?
         {

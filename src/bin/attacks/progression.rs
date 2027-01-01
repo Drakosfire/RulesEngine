@@ -31,6 +31,8 @@ mod equipment_training;
 mod fixed;
 #[path = "growth.rs"]
 mod growth;
+#[path = "offsets.rs"]
+mod offsets;
 #[path = "option_contributions.rs"]
 mod option_contributions;
 #[path = "ranked_selection.rs"]
@@ -154,6 +156,8 @@ pub struct Progression {
     ranked_selection: Option<ranked_selection::Domains>,
     #[serde(skip)]
     contributions: Option<option_contributions::Terms>,
+    #[serde(skip)]
+    offsets: Option<offsets::Terms>,
     aggregate: String,
     levels: Vec<Level>,
     tracks: BTreeMap<String, Track>,
@@ -198,6 +202,11 @@ enum Request {
         ranks: Vec<(String, usize)>,
         total: usize,
         branches: Vec<(String, String)>,
+    },
+    Offsets {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        offsets: BTreeMap<String, usize>,
     },
     Contributions {
         ranks: Vec<(String, usize)>,
@@ -410,6 +419,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Offsets { ranks, total, .. }
             | Request::Contributions { ranks, total, .. }
             | Request::RankedSelection { ranks, total, .. }
             | Request::EquipmentTraining { ranks, total, .. }
@@ -482,6 +492,15 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Offsets { ranks, offsets, .. } = &query {
+            return self.offsets.as_ref()?.observe(
+                ranks,
+                offsets,
+                &self.training.as_ref()?.axes,
+                &self.growth.as_ref()?.modifiers,
+                self.levels.get(total.checked_sub(1)?)?.bonus,
+            );
         }
         if let Request::Contributions {
             ranks,
