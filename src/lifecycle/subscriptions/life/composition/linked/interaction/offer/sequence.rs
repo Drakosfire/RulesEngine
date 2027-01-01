@@ -1,21 +1,42 @@
 //! A bounded offer owns one price. Only the installed child resolves a strike.
 use super::*;
 
-pub(in super::super::super::super) fn child<'a>(
-    terms: &Value,
+use std::collections::BTreeMap;
+
+// Validate every reachable program before accepting any part of the action.
+pub(in super::super::super::super) fn children<'a>(
+    terms: &'a Value,
     programs: &'a Value,
-) -> Result<&'a Value> {
+) -> Result<BTreeMap<&'a str, &'a Value>> {
     profile::exact(terms, &["cost", "sequence"])?;
     let seq = &terms["sequence"];
-    profile::exact(seq, &["owner", "child", "count", "sha256"])?;
-    let child = &programs[key(&seq["child"])?];
+    let mut allowed = BTreeMap::new();
+    if let Some(options) = seq.get("choices") {
+        profile::exact(seq, &["owner", "count", "choices"])?;
+        let choices = options.as_object().ok_or(InvalidRequest)?;
+        check(choices.len() > 1)?;
+        for (id, pin) in choices {
+            check(!id.trim().is_empty())?;
+            allowed.insert(id.as_str(), verified(terms, &programs[id], pin)?);
+        }
+    } else {
+        profile::exact(seq, &["owner", "child", "count", "sha256"])?;
+        let id = key(&seq["child"])?;
+        allowed.insert(id, verified(terms, &programs[id], &seq["sha256"])?);
+    }
+    Ok(allowed)
+}
+
+fn verified<'a>(terms: &Value, child: &'a Value, pin: &Value) -> Result<&'a Value> {
+    let seq = &terms["sequence"];
     let offer = &child["ports"]["offer"];
     check(
         child["schema"] == "h4.action/1"
+            && child["ports"]["offer"].get("sequence").is_none()
             && child["held"] == json!([])
             && child.get("steps").is_none()
             && child["ports"].as_object().is_some_and(|p| p.len() == 1)
-            && hash(child) == key(&seq["sha256"])?
+            && hash(child) == key(pin)?
             && (2..=10000).contains(&num(&seq["count"])?)
             && key(&offer["profile"]["owner"])? == key(&seq["owner"])?
             && offer["cost"] == terms["cost"],
@@ -30,7 +51,7 @@ pub(super) fn execute(
     q: &Value,
     programs: &Value,
 ) -> Result<Value> {
-    let offer = child(terms, programs)?;
+    let allowed = children(terms, programs)?;
     let seq = &terms["sequence"];
     let count = num(&seq["count"])? as usize;
     let finish = flag(&q["finish"])?;
@@ -48,7 +69,17 @@ pub(super) fn execute(
     let mut strikes = Vec::new();
     let mut context = hash(&json!([pin, base, terms]));
     for (index, item) in uses.iter().enumerate() {
-        profile::exact(item, &["target", "observed", "answers"])?;
+        let choice = if allowed.len() > 1 {
+            profile::exact(item, &["child", "target", "observed", "answers"])?;
+            let id = key(&item["child"])?;
+            // Even numerically identical attacks require different answer keys.
+            context = hash(&json!([context, id]));
+            id
+        } else {
+            profile::exact(item, &["target", "observed", "answers"])?;
+            key(&seq["child"])?
+        };
+        let offer = allowed.get(choice).ok_or(InvalidRequest)?;
         let target = key(&item["target"])?;
         check(target != owner)?;
         let mut one = base.clone();
@@ -64,7 +95,10 @@ pub(super) fn execute(
             return Ok(outcome);
         }
         check(outcome["status"] == "rolled")?;
-        let strike = outcome["strike"].clone();
+        let mut strike = outcome["strike"].clone();
+        if allowed.len() > 1 {
+            strike["child"] = json!(choice);
+        }
         if let Some(after) = strike.get("after") {
             actors[target] = after.clone();
         }
@@ -95,7 +129,10 @@ mod tests {
     #[test]
     fn grant_needs_a_bound_program_on_the_same_owner() {
         let (t, ps) = terms();
-        assert_eq!(child(&t, &ps).unwrap(), &ps["beam"]["ports"]["offer"]);
+        assert_eq!(
+            children(&t, &ps).unwrap()["beam"],
+            &ps["beam"]["ports"]["offer"]
+        );
         for (path, value) in [
             ("/sequence/count", json!(0)),
             ("/sequence/count", json!(1)),
@@ -108,13 +145,13 @@ mod tests {
         ] {
             let mut changed = t.clone();
             *changed.pointer_mut(path).unwrap() = value;
-            assert!(child(&changed, &ps).is_err(), "{path}");
+            assert!(children(&changed, &ps).is_err(), "{path}");
         }
         let mut held = ps.clone();
         held["beam"]["held"] = json!(["form"]);
         let mut refreshed = t.clone();
         refreshed["sequence"]["sha256"] = json!(hash(&held["beam"]));
-        assert!(child(&refreshed, &held).is_err());
+        assert!(children(&refreshed, &held).is_err());
     }
 
     #[test]
@@ -133,5 +170,29 @@ mod tests {
         let mut exhausted = q;
         exhausted["ledger"] = after;
         assert!(profile::pay(&exhausted, &t["cost"]).is_err());
+    }
+
+    #[test]
+    fn require_the_entire_choice_set_even_if_one_child_will_not_be_used() {
+        let (mut t, mut ps) = terms();
+        ps["echo"] = ps["beam"].clone();
+        let pin = hash(&ps["beam"]);
+        t["sequence"] = json!({"count":3,"owner":"station","choices":{"beam":pin,"echo":pin}});
+        assert_eq!(children(&t, &ps).unwrap().len(), 2);
+        let mut bad = t.clone();
+        bad["sequence"]["choices"]["echo"] = json!("stale");
+        assert!(children(&bad, &ps).is_err());
+        bad = t.clone();
+        bad["sequence"]["choices"]
+            .as_object_mut()
+            .unwrap()
+            .remove("beam");
+        assert!(children(&bad, &ps).is_err());
+        bad = t.clone();
+        bad["sequence"]["child"] = json!("beam");
+        assert!(children(&bad, &ps).is_err());
+        ps["echo"]["ports"]["offer"]["profile"]["owner"] = json!("foreign");
+        t["sequence"]["choices"]["echo"] = json!(hash(&ps["echo"]));
+        assert!(children(&t, &ps).is_err());
     }
 }
