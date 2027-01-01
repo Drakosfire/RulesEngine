@@ -1,6 +1,7 @@
 //! Check complete proposed sets only. No actor state, grant or permission.
 use super::{count, json, BTreeMap, BTreeSet, Deserialize, Pools, Row, Selection, Track, Value};
 use serde::Serialize;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -46,6 +47,12 @@ pub(in super::super) struct Proposal {
     moment: Moment,
     before: Option<Set>,
     after: Set,
+}
+
+impl Proposal {
+    pub(in super::super) fn has_prior(&self) -> bool {
+        self.before.is_some()
+    }
 }
 
 fn free_set<'a>(ids: &'a [String], src: &super::Source, row: &Row) -> Option<BTreeSet<&'a str>> {
@@ -166,22 +173,44 @@ impl Selection {
         tracks: &BTreeMap<String, Track>,
         pools: &Pools,
     ) -> Option<Value> {
+        self.revise_with(proposal, free, ranks, tracks, pools, |_, _, row| {
+            Some(Cow::Borrowed(row))
+        })
+    }
+
+    // A retained allowance changes the observed capacities, never the event,
+    // list membership, or the number of permitted replacements.
+    pub(in super::super) fn revise_with<'a>(
+        &self,
+        proposal: &Proposal,
+        free: bool,
+        ranks: &[(String, usize)],
+        tracks: &'a BTreeMap<String, Track>,
+        pools: &Pools,
+        qualify: impl Fn(&str, usize, &'a Row) -> Option<Cow<'a, Row>>,
+    ) -> Option<Value> {
         let key = &proposal.source;
         let policy = self.policies(free)?.get(key)?;
         let src = self.sources.get(key)?;
         let rank = ranks.iter().find(|(id, _)| id == key)?.1;
         let rows = &tracks.get(key)?.rows;
         let at = rank.checked_sub(1)?;
-        let current = rows.get(at)?;
-        let after = proposal.after.check(key, src, current, pools, free)?;
+        let current = qualify(key, rank, rows.get(at)?)?;
+        let after = proposal.after.check(key, src, &current, pools, free)?;
         let (before, event) = match (&proposal.moment, &proposal.before) {
             (Moment::Initial, None) if at == 0 => (BTreeSet::new(), None),
             (Moment::Advance, Some(old)) => (
-                old.check(key, src, rows.get(at.checked_sub(1)?)?, pools, free)?,
+                old.check(
+                    key,
+                    src,
+                    qualify(key, at, rows.get(at.checked_sub(1)?)?)?.as_ref(),
+                    pools,
+                    free,
+                )?,
                 Some(Event::Advance),
             ),
             (Moment::Refresh, Some(old)) => (
-                old.check(key, src, current, pools, free)?,
+                old.check(key, src, &current, pools, free)?,
                 Some(Event::Refresh),
             ),
             _ => return None,
@@ -199,5 +228,60 @@ impl Selection {
         Some(
             json!({"within_limit":removed<=allowance,"removed":removed,"growth":growth,"allowance":allowance}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extra_course_is_not_an_extra_exchange() {
+        let mut selection: Selection = serde_json::from_value(json!({
+            "sources":{"crew":{"prepared":"jobs","cantrips":"courses",
+                "requires_collection":false,"options":{"a":0,"b":0,"c":0,"d":0,"e":0},"holds":{}}},
+            "labels":{}
+        }))
+        .unwrap();
+        selection
+            .attach(json!({"crew":{"event":"advance","limit":"one"}}))
+            .unwrap();
+        let tracks = serde_json::from_value(json!({"crew":{"table":"Learn",
+            "rows":[{"courses":"1"},{"courses":"2"}]}}))
+        .unwrap();
+        let pools = serde_json::from_value(json!({"minimum":2,"rounding":"ceil_agreement",
+            "sources":{},"independent":{},"schedule":[]}))
+        .unwrap();
+        let ranks = [("crew".to_string(), 2)];
+        let proposal = serde_json::from_value(json!({"source":"crew","moment":"advance",
+            "before":{"selected":["a","b"]},"after":{"selected":["c","d","e"]}}))
+        .unwrap();
+        let check = |earliest| {
+            selection.revise_with(
+                &proposal,
+                true,
+                &ranks,
+                &tracks,
+                &pools,
+                |source, rank, row| {
+                    assert_eq!(source, "crew");
+                    if rank < earliest {
+                        return None;
+                    }
+                    let mut active = row.clone();
+                    active.insert("courses".into(), Some((rank + 1).to_string()));
+                    Some(Cow::Owned(active))
+                },
+            )
+        };
+        assert_eq!(
+            check(1),
+            Some(json!({"growth":1,"removed":2,"allowance":1,"within_limit":false}))
+        );
+        assert_eq!(check(2), None);
+        assert_eq!(
+            selection.revise(&proposal, true, &ranks, &tracks, &pools),
+            None
+        );
     }
 }
