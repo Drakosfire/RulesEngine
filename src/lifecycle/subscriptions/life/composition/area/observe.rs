@@ -71,14 +71,13 @@ impl Area<'_> {
         if self.active(id) && grant.is_object() {
             disadvantage = true;
         }
-        if self.actors[id]["actor"]["prone"] == true {
-            disadvantage = true;
-        }
-        if self.actors[target]["actor"]["prone"] == true {
-            let close = num(&e["feet"])? <= num(&grant["near"])?;
-            advantage |= close;
-            disadvantage |= !close;
-        }
+        let (better, worse) = posture_modes(
+            self.actors[id]["actor"]["prone"] == true,
+            (self.actors[target]["actor"]["prone"] == true).then_some(grant),
+            &e["feet"],
+        )?;
+        advantage |= better;
+        disadvantage |= worse;
         if self.clock.active && passive["obscured"] == true {
             advantage |= flag(&e["attacker_obscured"])?;
             disadvantage |= flag(&e["target_obscured"])?;

@@ -317,3 +317,19 @@ mod tests {
         assert!(shape(&p, &q, &s).is_err());
     }
 }
+
+// Resolve the same observed relationship for area and strike grants.
+// Opposing contributions are combined by the caller's contest.
+pub(super) fn posture_modes(
+    source_down: bool,
+    target: Option<&Value>,
+    feet: &Value,
+) -> Result<(bool, bool)> {
+    match target {
+        None => Ok((false, source_down)),
+        Some(g) => {
+            let close = num(feet)? <= num(&g["near"])?;
+            Ok((close, source_down || !close))
+        }
+    }
+}

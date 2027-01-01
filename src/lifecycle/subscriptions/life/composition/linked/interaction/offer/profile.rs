@@ -1,5 +1,6 @@
 //! A complete intrinsic profile supplies the numbers. The host observes the target and rolls.
 mod components;
+mod consequence;
 use super::*;
 use crate::action_factory::Session;
 
@@ -61,8 +62,15 @@ fn basis(
     Ok(Some((pool(&answer, count, sides)?, offset)))
 }
 
-pub(super) fn execute(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> Result<Value> {
-    let outcome = roll(frame, pin, t, q)?;
+pub(super) fn execute(
+    frame: (&Life, &Policy),
+    pin: &str,
+    t: &Value,
+    q: &Value,
+    id: &str,
+    programs: &Value,
+) -> Result<Value> {
+    let outcome = roll(frame, pin, t, q, id, programs)?;
     if outcome["status"] == "ask" {
         return Ok(outcome);
     }
@@ -83,20 +91,28 @@ pub(super) fn pay(q: &Value, cost: &Value) -> Result<Value> {
     Ok(after)
 }
 
-pub(super) fn roll(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> Result<Value> {
+pub(super) fn roll(
+    frame: (&Life, &Policy),
+    pin: &str,
+    t: &Value,
+    q: &Value,
+    id: &str,
+    programs: &Value,
+) -> Result<Value> {
     exact(t, &["profile", "natural", "cost", "multiplier"])?;
     let p = &t["profile"];
-    exact(
-        p,
-        &[
-            "owner",
-            "bonus",
-            "distances",
-            "damage",
-            "comparison",
-            "target",
-        ],
-    )?;
+    let mut fields = vec![
+        "owner",
+        "bonus",
+        "distances",
+        "damage",
+        "comparison",
+        "target",
+    ];
+    if p.get("on_hit").is_some() {
+        fields.push("on_hit");
+    }
+    exact(p, &fields)?;
     check(p["comparison"] == "gte" && p["target"] == json!({"selection":"observed","count":1}))?;
     exact(
         q,
@@ -142,11 +158,19 @@ pub(super) fn roll(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> 
         body.check(state.hp, state.maximum, &frame.0.rules)?;
         check(!body.dead)?;
     }
+    let grant = p
+        .get("on_hit")
+        .map(|r| consequence::applies(r, victim))
+        .transpose()?
+        .flatten();
+    let source_posture = consequence::posture(actor, programs)?;
+    let active = consequence::posture(victim, programs)?;
     let ac = num(&victim["ac"])?;
     let mode = key(&observed["mode"])?;
     let long = outside_normal(&p["distances"], mode, num(&observed["feet"])?)?;
-    let adv = flag(&observed["advantage"])?;
-    let dis = flag(&observed["disadvantage"])? || long;
+    let (better, worse) = area::posture_modes(source_posture.is_some(), active, &observed["feet"])?;
+    let adv = flag(&observed["advantage"])? || better;
+    let dis = flag(&observed["disadvantage"])? || long || worse;
     let mut query = q.clone();
     let answers = query
         .as_object_mut()
@@ -185,6 +209,14 @@ pub(super) fn roll(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) -> 
                 return session.pending();
             };
             out = strike::settle(frame, victim, spec, out, (base, modifier, 0, 0))?;
+        }
+        // Life tracks independent causes of unconsciousness. This ongoing
+        // contribution must survive zero damage without adding a second cause.
+        if let Some(g) = grant {
+            if active.is_none() && out["after"]["actor"]["dead"] != true {
+                out["after"]["posture"] = json!(id);
+                out["grant"] = g.clone();
+            }
         }
     }
     check(session.answers.next().is_none())?;

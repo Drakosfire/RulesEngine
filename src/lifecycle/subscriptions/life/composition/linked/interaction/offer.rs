@@ -44,7 +44,7 @@ pub(in super::super::super) fn execute(
         return sequence::execute(frame, pin, t, q, programs);
     }
     if t.get("profile").is_some() {
-        return profile::execute(frame, pin, t, q);
+        return profile::execute(frame, pin, t, q, id, programs);
     }
     let sources = window::observed(programs, q)?;
     if t["action"] == "Attack" {
