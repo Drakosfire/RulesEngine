@@ -1,4 +1,5 @@
 //! A complete intrinsic profile supplies the numbers. The host observes the target and rolls.
+mod components;
 use super::*;
 use crate::action_factory::Session;
 
@@ -29,6 +30,7 @@ fn basis(
     critical: bool,
     factor: u32,
     session: &mut Session,
+    component: Option<usize>,
 ) -> Result<Option<(u32, i32)>> {
     if let Some(fixed) = spec.get("fixed") {
         exact(spec, &["fixed", "kind"])?;
@@ -43,6 +45,10 @@ fn basis(
     let offset: i32 = unpack(&spec["modifier"])?;
     check((1..=256).contains(&count) && (2..=100).contains(&sides))?;
     let mut prompt = json!({"kind":"damage","critical":critical,"pools":[{"dice":count,"sides":sides}],"modifier":offset});
+    if let Some(index) = component {
+        prompt["component"] = json!(index);
+        prompt["damage_type"] = spec["kind"].clone();
+    }
     if !critical {
         prompt["average"] = json!(average);
     }
@@ -144,11 +150,20 @@ pub(super) fn execute(frame: (&Life, &Policy), pin: &str, t: &Value, q: &Value) 
         json!({"actor":who,"target":target,"event":q["event"],"roll":roll,"critical":critical});
     if landed {
         let spec = &p["damage"];
-        let Some((base, modifier)) = basis(spec, critical, num(&t["multiplier"])?, &mut session)?
-        else {
-            return session.pending();
-        };
-        out = strike::settle(frame, victim, spec, out, (base, modifier, 0, 0))?;
+        let factor = num(&t["multiplier"])?;
+        if let Some(parts) = spec.get("components") {
+            exact(spec, &["components"])?;
+            let Some(hit) = components::Hit::collect(list(parts)?, critical, factor, &mut session)?
+            else {
+                return session.pending();
+            };
+            out = hit.settle(frame, victim, out)?;
+        } else {
+            let Some((base, modifier)) = basis(spec, critical, factor, &mut session, None)? else {
+                return session.pending();
+            };
+            out = strike::settle(frame, victim, spec, out, (base, modifier, 0, 0))?;
+        }
     }
     check(session.answers.next().is_none())?;
     let mut after = window::close(q, ledger.clone(), false)?;
@@ -177,13 +192,13 @@ mod tests {
             pending: None,
         };
         let fixed = json!({"fixed":2,"kind":"a"});
-        assert_eq!(basis(&fixed, true, 2, &mut s).unwrap(), Some((2, 0)));
+        assert_eq!(basis(&fixed, true, 2, &mut s, None).unwrap(), Some((2, 0)));
         let d = json!({"dice":2,"sides":8,"modifier":-1,"average":8,"kind":"a"});
-        assert!(basis(&d, true, 2, &mut s).unwrap().is_none());
+        assert!(basis(&d, true, 2, &mut s, None).unwrap().is_none());
         let ask = s.pending().unwrap();
         assert_eq!(ask["decision"]["pools"][0]["dice"], 4);
         assert!(ask["decision"].get("average").is_none());
         s.answers = vec![json!({"request":ask["request"],"value":"average"})].into_iter();
-        assert!(basis(&d, true, 2, &mut s).is_err());
+        assert!(basis(&d, true, 2, &mut s, None).is_err());
     }
 }
