@@ -12,6 +12,7 @@ pub mod items;
 mod linked;
 mod occupancy;
 mod outcomes;
+pub mod roster;
 mod save_grant;
 use super::*;
 use crate::action_factory::{funded_slots, reaction::evaluate_window};

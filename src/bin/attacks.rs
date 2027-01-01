@@ -37,6 +37,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        // Both files are reviewed release inputs in the installation directory.
+        let dir = PathBuf::from(&args[1]);
+        let roster = if dir.join("owned_attacks.json").try_exists()?
+            || dir.join("owned_attacks.sha256").try_exists()?
+        {
+            let expected = fs::read_to_string(dir.join("owned_attacks.sha256"))?;
+            Some(
+                life::composition::roster::Roster::install(
+                    &read("owned_attacks")?,
+                    expected.trim(),
+                )
+                .map_err(|e| format!("owned attack release: {e:?}"))?,
+            )
+        } else {
+            None
+        };
         let mut recipient_digest = None;
         let recipients = if PathBuf::from(&args[1])
             .join("recipient_requirements.json")
@@ -492,6 +508,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if let Some(request) = v.get("owned_attack") {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return roster.as_ref()?.resolve(&life, &policy, request).ok();
+                    }
                     if v.get("item_modifiers").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
