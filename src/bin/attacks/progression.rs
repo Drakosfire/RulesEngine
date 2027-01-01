@@ -203,6 +203,11 @@ enum Request {
         total: usize,
         branches: Vec<(String, String)>,
     },
+    Membership {
+        ranks: Vec<(String, usize)>,
+        total: usize,
+        membership: selection::Observation,
+    },
     Offsets {
         ranks: Vec<(String, usize)>,
         total: usize,
@@ -419,6 +424,7 @@ impl Progression {
             | Request::Growth { ranks, total, .. }
             | Request::Options { ranks, total, .. }
             | Request::Milestones { ranks, total, .. }
+            | Request::Membership { ranks, total, .. }
             | Request::Offsets { ranks, total, .. }
             | Request::Contributions { ranks, total, .. }
             | Request::RankedSelection { ranks, total, .. }
@@ -492,6 +498,24 @@ impl Progression {
         } = &query
         {
             return self.branches.as_ref()?.lookup(ranks, branches);
+        }
+        if let Request::Membership {
+            ranks, membership, ..
+        } = &query
+        {
+            let pools = self.pools.as_ref()?;
+            let bonus = self.levels.get(total.checked_sub(1)?)?.bonus;
+            let values = self.offsets.as_ref()?.observe(
+                ranks,
+                &membership.scores,
+                &self.training.as_ref()?.axes,
+                &self.growth.as_ref()?.modifiers,
+                bonus,
+            )?;
+            return self
+                .selection
+                .as_ref()?
+                .membership(pools, &local, membership, &values, bonus, ranks);
         }
         if let Request::Offsets { ranks, offsets, .. } = &query {
             return self.offsets.as_ref()?.observe(
@@ -1003,6 +1027,68 @@ mod tests {
             json!({"table":"Z","rows":[{"u":"2","v":"1"},{"u":"1","v":"2"},{"u":"1","v":"2"}]});
         p["pools"] = json!({"minimum":2,"rounding":"ceil_agreement","sources":{"alpha":{"fields":["p"],"divisor":2},"beta":{"fields":["q"],"divisor":2}},"independent":{"other":{"count":"u","tier":"v"}},"schedule":[[1,null],[3,1],[3,2]]});
         p
+    }
+
+    #[test]
+    fn membership_is_local_even_with_shared_capacity() {
+        let mut p = capacity();
+        p["selection"] = json!({"labels":{"x":"Rope","y":"Wire","z":"Drum","t":"Sand"},
+        "sources":{
+          "alpha":{"prepared":"p","requires_collection":true,"options":{"x":1,"y":2},"holds":{"t":"missing_row"}},
+          "beta":{"prepared":"q","requires_collection":false,"options":{"x":1},"holds":{}},
+          "other":{"prepared":"u","cantrips":"v","requires_collection":false,"options":{"y":2,"z":0},"holds":{}}
+        }});
+        let mut model = Progression::parse(p).unwrap();
+        let mut q = json!({"ranks":[["alpha",2],["beta",1]],"total":3,"membership":{
+            "source":"alpha","option":"x","selected":true,"collected":true,"scores":{"oak":2,"elm":1}
+        }});
+        assert!(model.lookup(q.clone()).is_none());
+        model.training = serde_json::from_value(
+            json!({"axes":["oak","elm"],"limit":2,"initial":{},"grants":{}}),
+        )
+        .unwrap();
+        model.growth=serde_json::from_value(json!({"attribute":"elm","minimum":0,"units":1,"initial":"start","fixed_below":"hold","pool":"faces","sources":{},"modifiers":[-1,3]})).unwrap();
+        model.offsets=serde_json::from_value(json!({"progression":"custom","inputs":{"alpha":"oak","beta":"elm","other":"oak"},"bases":{"strength":7}})).unwrap();
+        let answer = model.lookup(q.clone()).unwrap();
+        assert_eq!(
+            answer["profile"],
+            json!({"axis":"oak","values":{"strength":16}})
+        );
+        assert_eq!(answer["pools"]["shared"]["counts"], json!([3, 1]));
+        assert_eq!(answer["basis"], "collection");
+        for (field, value, why) in [
+            ("option", json!("z"), "outside"),
+            ("option", json!("y"), "higher"),
+            ("option", json!("t"), "missing_row"),
+            ("selected", json!(false), "selection"),
+            ("collected", json!(false), "collection"),
+            ("scores", json!({"elm":1}), "score"),
+        ] {
+            let mut sample = q.clone();
+            sample["membership"][field] = value;
+            assert_eq!(
+                model.lookup(sample),
+                Some(json!({"status":"hold","reason":why}))
+            );
+        }
+        for (field, value) in [
+            ("option", json!("absent")),
+            ("source", json!("other")),
+            ("selected", json!(1)),
+            ("override", json!(true)),
+            ("scores", json!({"oak":0})),
+        ] {
+            let mut sample = q.clone();
+            sample["membership"][field] = value;
+            assert!(model.lookup(sample).is_none());
+        }
+        q["membership"]["source"] = json!("beta");
+        q["membership"]["collected"] = json!(false);
+        let second = model.lookup(q.clone()).unwrap();
+        assert_eq!(second["profile"]["values"]["strength"], 12);
+        assert_eq!(second["basis"], "ordinary");
+        q["ranks"] = json!([["beta", 1], ["alpha", 2]]);
+        assert_eq!(model.lookup(q).unwrap(), second);
     }
 
     #[test]

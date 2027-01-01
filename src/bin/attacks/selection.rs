@@ -30,7 +30,31 @@ fn count(row: &Row, field: &str) -> Option<u32> {
     row.get(field)?.as_ref()?.parse().ok().filter(|&n| n > 0)
 }
 
+/// One source-scoped observation supplied by the host. Selected and
+/// collected refer to this exact member in the same revision.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Observation {
+    source: String,
+    option: String,
+    selected: bool,
+    collected: bool,
+    pub(super) scores: BTreeMap<String, usize>,
+}
+
 impl Source {
+    fn state(&self, tier: u32, ceiling: u32) -> &'static str {
+        if tier == 0 {
+            "cantrip"
+        } else if tier > ceiling {
+            "higher"
+        } else if self.requires_collection {
+            "collection"
+        } else {
+            "ordinary"
+        }
+    }
+
     fn free_count(&self, row: &Row) -> Option<u32> {
         match &self.cantrips {
             Some(f) => count(row, f),
@@ -101,6 +125,60 @@ impl Selection {
         (seen.len() == self.labels.len()).then_some(())
     }
 
+    /// This checks one observed member. Balances, activation and
+    /// independent grants stay with their owning programs.
+    pub(super) fn membership(
+        &self,
+        pools: &Pools,
+        local: &BTreeMap<String, &Row>,
+        observation: &Observation,
+        values: &Value,
+        bonus: i32,
+        ranks: &[(String, usize)],
+    ) -> Option<Value> {
+        let Observation {
+            source,
+            option,
+            selected,
+            collected,
+            ..
+        } = observation;
+        let hold = |reason: &str| Some(json!({"status":"hold","reason":reason}));
+        let row = local.get(source)?;
+        let label = self.labels.get(option)?;
+        let Some(track) = self.sources.get(source) else {
+            return hold("outside");
+        };
+        let Some(&tier) = track.options.get(option) else {
+            return hold(
+                track
+                    .holds
+                    .get(option)
+                    .map(String::as_str)
+                    .unwrap_or("outside"),
+            );
+        };
+        let state = track.state(tier, pools.local_ceiling(source, row)?);
+        if state == "higher" {
+            return hold(state);
+        }
+        if !selected {
+            return hold("selection");
+        }
+        if state == "collection" && !collected {
+            return hold("collection");
+        }
+        let profile = values.get(source)?;
+        if profile.get("values")?.is_null() {
+            return hold("score");
+        }
+        Some(json!({
+            "status":"qualified", "source":source, "option":option, "label":label,
+            "tier":tier, "basis":state, "profile":profile, "bonus":bonus,
+            "pools":pools.lookup(ranks,local)?,
+        }))
+    }
+
     pub(super) fn lookup(&self, pools: &Pools, local: &BTreeMap<String, &Row>) -> Option<Value> {
         let mut result = BTreeMap::new();
         for (key, row) in local {
@@ -111,15 +189,7 @@ impl Selection {
             let free = s.free_count(row)?;
             let mut options = BTreeMap::new();
             for (id, &tier) in &s.options {
-                let status = if tier == 0 {
-                    "cantrip"
-                } else if tier > ceiling {
-                    "higher"
-                } else if s.requires_collection {
-                    "collection"
-                } else {
-                    "ordinary"
-                };
+                let status = s.state(tier, ceiling);
                 options.insert(id, json!([self.labels.get(id)?, tier, status]));
             }
             for (id, why) in &s.holds {
