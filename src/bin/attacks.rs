@@ -69,6 +69,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or("account bundle mismatch")?;
         }
         if PathBuf::from(&args[1])
+            .join("ranked_payments.json")
+            .try_exists()?
+        {
+            progression
+                .as_mut()
+                .ok_or("progression missing")?
+                .attach_payments(&read("ranked_payments")?)
+                .ok_or("payment bundle mismatch")?;
+        }
+        if PathBuf::from(&args[1])
             .join("free_changes.json")
             .try_exists()?
         {
