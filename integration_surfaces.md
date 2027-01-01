@@ -216,3 +216,26 @@ They exist to:
 
 If an integration needs more power, the design is wrong.
 
+
+### Observed equipment totals
+
+The read-only attacks worker accepts one `item_modifiers` request over
+the installed item factory. Bind the actor to a fresh authorized snapshot.
+Supply ranks, total and branches as for instance limits, a complete flag,
+active copies with instance, source and observed booleans, and a basis
+per requested property. Each basis supplies a value and the exact copy
+IDs already included in it. An empty list asserts an unadjusted number.
+Omit unknown bases. Never feed a derived total back as a new base.
+
+Installed additions require an owner, proof and program digest together.
+The digest checks packaging consistency within the trusted local bundle.
+Eligibility and capacity are recomputed. Only direct, unrestricted
+membership is supported here. The host owns the dated active-set evidence.
+No request supplies a numeric adjustment or an executable predicate.
+
+The response separates source decisions from totals. An incomplete or
+unsupported set withholds all totals. Missing observations withhold only
+affected properties. A contradicted condition is inactive. An included
+copy must contribute to that property in this snapshot or the basis
+requires review. Resolve again from the original basis after a change.
+This endpoint makes no writes and does not modify action resolution.
