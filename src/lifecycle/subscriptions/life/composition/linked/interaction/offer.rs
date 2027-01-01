@@ -3,6 +3,7 @@ use super::*;
 mod equipment;
 mod payment;
 mod profile;
+pub(in super::super::super) mod sequence;
 mod strike;
 mod window;
 
@@ -39,6 +40,9 @@ pub(in super::super::super) fn execute(
             && q.get("slot").is_none(),
     )?;
 
+    if t.get("sequence").is_some() {
+        return sequence::execute(frame, pin, t, q, programs);
+    }
     if t.get("profile").is_some() {
         return profile::execute(frame, pin, t, q);
     }
