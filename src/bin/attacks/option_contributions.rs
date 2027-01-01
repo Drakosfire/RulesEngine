@@ -70,6 +70,7 @@ pub(super) struct Observed {
     picks: Vec<(String, Vec<String>)>,
     scores: BTreeMap<String, usize>,
     roster: Option<selection::Roster>,
+    retained_change: Option<selection::Proposal>,
 }
 
 impl Progression {
@@ -144,6 +145,43 @@ impl Progression {
         obs: Observed,
     ) -> Option<Value> {
         let terms = self.contributions.as_ref()?;
+        if let Some(proposal) = obs.retained_change {
+            // Only the retained, owner-local allowance picks belong here.
+            // A change of grant, branch or owner is a different observation.
+            if !proposal.has_prior()
+                || obs.roster.is_some()
+                || !obs.scores.is_empty()
+                || !obs.branches.is_empty()
+                || obs.picks.is_empty()
+            {
+                return None;
+            }
+            let snapshot = alternatives::Inquiry::Snapshot {
+                branches: vec![],
+                picks: obs.picks.clone(),
+            };
+            return self.selection.as_ref()?.revise_with(
+                &proposal,
+                true,
+                ranks,
+                &self.tracks,
+                self.pools.as_ref()?,
+                |owner, rank, base| {
+                    self.alternatives(&[(owner.to_owned(), rank)], &snapshot)?;
+                    let mut row = base.clone();
+                    for (group, selected) in &obs.picks {
+                        for id in selected {
+                            let term = terms.effects.get(id)?;
+                            if term.track != owner || &term.group != group {
+                                return None;
+                            }
+                            term.allowance.as_ref()?.add(&mut row)?;
+                        }
+                    }
+                    Some(std::borrow::Cow::Owned(row))
+                },
+            );
+        }
         let scale = &self.growth.as_ref()?.modifiers;
         let axes = &self.training.as_ref()?.axes;
         if obs
