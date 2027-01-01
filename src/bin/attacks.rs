@@ -5,6 +5,8 @@ mod eligibility;
 mod instance_lifecycle;
 #[path = "attacks/instance_limits.rs"]
 mod instance_limits;
+#[path = "attacks/item_modifiers.rs"]
+mod item_modifiers;
 #[path = "attacks/permissions.rs"]
 mod permissions;
 #[path = "attacks/progression.rs"]
@@ -490,6 +492,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("item_modifiers").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return item_modifiers::evaluate(
+                            v["item_modifiers"].take(),
+                            items.as_ref()?,
+                            limits.as_ref()?,
+                            progression.as_ref()?,
+                            recipients.as_ref()?,
+                        );
+                    }
                     if v.get("instance_lifecycle").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;

@@ -5,6 +5,7 @@ use crate::action_factory::Session;
 use linked::interaction::offer;
 mod immediate;
 mod interventions;
+mod modifiers;
 pub struct Factory(Value);
 
 impl Factory {
@@ -34,6 +35,7 @@ impl Factory {
                 check(p["ports"]["item"].is_object())?;
             }
         }
+        modifiers::validate(&data)?;
         Ok(Self(data))
     }
 
