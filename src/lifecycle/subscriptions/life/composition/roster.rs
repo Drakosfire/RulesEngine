@@ -35,11 +35,16 @@ impl Roster {
             for (id, m) in actions {
                 let p = &programs[id];
                 let offer = &p["ports"]["offer"];
-                let profile = if let Some(seq) = offer.get("sequence") {
-                    check(actions.contains_key(key(&seq["child"])?) && offer["cost"].is_object())?;
-                    linked::interaction::offer::sequence::child(offer, &programs)?
+                let owner = if let Some(seq) = offer.get("sequence") {
+                    let children =
+                        linked::interaction::offer::sequence::children(offer, &programs)?;
+                    check(
+                        offer["cost"].is_object()
+                            && children.keys().all(|k| actions.contains_key(*k)),
+                    )?;
+                    key(&seq["owner"])?
                 } else {
-                    offer
+                    key(&offer["profile"]["owner"])?
                 };
                 key(&m["title"])?;
                 key(&m["at"])?;
@@ -50,7 +55,7 @@ impl Roster {
                         && p.get("steps").is_none()
                         && p["held"] == json!([])
                         && p["ports"].as_object().is_some_and(|ports| ports.len() == 1)
-                        && key(&profile["profile"]["owner"])? == actor
+                        && owner == actor
                         && hash(p) == m["sha256"],
                 )?;
             }
