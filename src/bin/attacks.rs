@@ -1,6 +1,8 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
 #[path = "attacks/eligibility.rs"]
 mod eligibility;
+#[path = "attacks/instance_limits.rs"]
+mod instance_limits;
 #[path = "attacks/permissions.rs"]
 mod permissions;
 #[path = "attacks/progression.rs"]
@@ -31,12 +33,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let attacks = applicability::interactions::attacks::admit(&read("attacks")?, engine)
         .map_err(|e| format!("{e:?}"))?;
     if args[2] == "--stdio" {
+        let mut recipient_digest = None;
         let recipients = if PathBuf::from(&args[1])
             .join("recipient_requirements.json")
             .try_exists()?
         {
+            let raw = read("recipient_requirements")?;
+            recipient_digest = Some(format!("{:x}", Sha256::digest(raw.as_bytes())));
             Some(
-                applicability::recipients::Requirements::admit(&read("recipient_requirements")?)
+                applicability::recipients::Requirements::admit(&raw)
                     .ok_or("recipient bundle mismatch")?,
             )
         } else {
@@ -50,6 +55,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let raw = read("progression")?;
             rank_digest = Some(format!("{:x}", Sha256::digest(raw.as_bytes())));
             Some(progression::Progression::admit(&raw).ok_or("progression bundle mismatch")?)
+        } else {
+            None
+        };
+        let limits = if PathBuf::from(&args[1])
+            .join("instance_limits.json")
+            .try_exists()?
+        {
+            Some(
+                instance_limits::Limits::admit(
+                    &read("instance_limits")?,
+                    rank_digest.as_deref().ok_or("progression missing")?,
+                    recipient_digest.as_deref().ok_or("recipients missing")?,
+                )
+                .ok_or("capacity bundle mismatch")?,
+            )
         } else {
             None
         };
@@ -451,11 +471,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("instance_limits").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return limits.as_ref()?.evaluate(
+                            v["instance_limits"].take(),
+                            progression.as_ref()?,
+                            recipients.as_ref()?,
+                        );
+                    }
                     if v.get("recipient_requirements").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
                         }
-                        return recipients.as_ref()?.evaluate(v["recipient_requirements"].take());
+                        return recipients
+                            .as_ref()?
+                            .evaluate(v["recipient_requirements"].take());
                     }
                     if v.get("score_history").is_some() {
                         if v.as_object()?.len() != 1 {

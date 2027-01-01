@@ -271,3 +271,21 @@ Training at an earned level is available before upgrades at that
 level. A return does not repeat a joining grant. Insufficient eligible
 choices yield a pending question without a subtotal. This comparison
 does not qualify the entry or authorize advancement.
+
+### Read-only instance capacity
+
+The controls worker accepts `instance_limits` when the optional
+instance_limits.json artifact and its exact progression and recipient
+inputs are present. [Compiled terms](https://github.com/Drakosfire/RulesIngestion/pull/552)
+bind the rule and definition evidence. Supply actor, source and
+candidate instance, ranks, total, branches and recipient facts as for
+the corresponding readers. Supply active as a list of objects with
+instance and source, and complete as a Boolean. All observations must
+refer to one actor at one instant. The host owns that correspondence.
+
+Read recipient and capacity independently. Available means space only.
+An incomplete list can prove a limit has been reached. It cannot prove
+a slot is free. An unresolved relevant branch leaves the total unknown.
+Duplicate identities, conflicting definitions and unknown active sources
+invalidate the request. Never use this response to grant a benefit,
+infer possession or begin a bond. There is no mutation here.
