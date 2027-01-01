@@ -289,3 +289,29 @@ a slot is free. An unresolved relevant branch leaves the total unknown.
 Duplicate identities, conflicting definitions and unknown active sources
 invalidate the request. Never use this response to grant a benefit,
 infer possession or begin a bond. There is no mutation here.
+
+### Observed instance intervals
+
+When instance_lifecycle.json and its matching capacity inputs are
+present, send one instance_lifecycle observation with a snapshot in
+the instance_limits format. The worker recomputes capacity and
+recipient evidence. It returns that snapshot decision and a proposed
+begin, end, retain, already_active, blocked, unspecified or unknown.
+See [the evidence contract](https://github.com/Drakosfire/RulesIngestion/pull/554).
+
+The host attests one instant. For begin or release provide the named
+rest and clock, actor, focus IDs, starting points, qualifying activity,
+minutes and all interruptions during the interval. Begin also needs
+continuous contact and whether the interval was used for inspection.
+The host must verify interval identity, history and custody. For
+observe or release the exact instance must already be active.
+Separation is an observed minimum distance in whole feet over a
+continuous span in minutes. Never add discontinuous spans or round
+observations. Supply null if the observation is unavailable.
+A replacement is an established event by another actor for this
+instance. An empty list means observed absence. Voluntary release
+requires a known block state. One substantiated mandatory exit is
+sufficient. Concurrent reasons are not an ordered history.
+The worker does not write a bond, grant any benefit or commit a
+transfer. It cannot authenticate observations or settle conflicting
+snapshots across actors.
