@@ -1,6 +1,8 @@
 //! Read-only attacks. Optional local JSON lines mode admits the bundle once.
 #[path = "attacks/eligibility.rs"]
 mod eligibility;
+#[path = "attacks/instance_lifecycle.rs"]
+mod instance_lifecycle;
 #[path = "attacks/instance_limits.rs"]
 mod instance_limits;
 #[path = "attacks/permissions.rs"]
@@ -58,17 +60,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        let mut limit_digest = None;
         let limits = if PathBuf::from(&args[1])
             .join("instance_limits.json")
             .try_exists()?
         {
+            let raw = read("instance_limits")?;
+            limit_digest = Some(format!("{:x}", Sha256::digest(raw.as_bytes())));
             Some(
                 instance_limits::Limits::admit(
-                    &read("instance_limits")?,
+                    &raw,
                     rank_digest.as_deref().ok_or("progression missing")?,
                     recipient_digest.as_deref().ok_or("recipients missing")?,
                 )
                 .ok_or("capacity bundle mismatch")?,
+            )
+        } else {
+            None
+        };
+        let lifecycle = if PathBuf::from(&args[1])
+            .join("instance_lifecycle.json")
+            .try_exists()?
+        {
+            Some(
+                instance_lifecycle::Lifecycle::admit(
+                    &read("instance_lifecycle")?,
+                    limit_digest.as_deref().ok_or("limits missing")?,
+                )
+                .ok_or("lifecycle bundle mismatch")?,
             )
         } else {
             None
@@ -471,6 +490,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let reply = serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|mut v| {
+                    if v.get("instance_lifecycle").is_some() {
+                        if v.as_object()?.len() != 1 {
+                            return None;
+                        }
+                        return lifecycle.as_ref()?.evaluate(
+                            v["instance_lifecycle"].take(),
+                            limits.as_ref()?,
+                            progression.as_ref()?,
+                            recipients.as_ref()?,
+                        );
+                    }
                     if v.get("instance_limits").is_some() {
                         if v.as_object()?.len() != 1 {
                             return None;
